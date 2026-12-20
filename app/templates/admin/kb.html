@@ -1,0 +1,35 @@
+{% extends "admin/base.html" %}
+{% block title %}Knowledge base{% endblock %}
+{% block content %}
+<h1>Knowledge base</h1>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+{% if message %}<div class="ok">{{ message }}</div>{% endif %}
+<div class="grid2">
+  <form class="panel" method="post" action="{{ base }}/kb" enctype="multipart/form-data">
+    <b>Upload a file</b><p class="muted">PDF, DOCX, TXT, Markdown or HTML · up to 10 MB. Uploading the same file name again replaces it.</p>
+    <input type="file" name="file" accept=".pdf,.docx,.txt,.md,.html,.htm" required>
+    <p><input type="text" name="title" placeholder="Title (optional)"></p>
+    <button type="submit">Upload &amp; index</button>
+  </form>
+  <form class="panel" method="post" action="{{ base }}/kb">
+    <b>Add a web page</b><p class="muted">The page text is fetched once and indexed.</p>
+    <input type="url" name="url" placeholder="https://…" required>
+    <p><input type="text" name="title" placeholder="Title (optional)"></p>
+    <button type="submit">Fetch &amp; index</button>
+  </form>
+</div>
+<div class="panel" style="margin-top:16px">
+{% if documents %}
+<table>
+  <thead><tr><th>Title</th><th>Source</th><th>Chunks</th><th>Added</th><th></th></tr></thead>
+  <tbody>
+  {% for d in documents %}
+    <tr><td dir="auto">{{ d.title }}</td><td class="muted">{{ d.source }}</td><td>{{ d.chunks }}</td>
+      <td class="muted">{{ d.created_at | localtime(tz) }}</td>
+      <td><form method="post" action="{{ base }}/kb/{{ d.id }}/delete" onsubmit="return confirm('Delete this document?')"><button class="danger">Delete</button></form></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">Nothing indexed yet.</p>{% endif %}
+</div>
+{% endblock %}

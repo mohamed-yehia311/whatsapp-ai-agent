@@ -1,0 +1,16 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="head">
+  <h1>Inbox</h1>
+  <div class="tabs">
+    <a href="{{ base }}" class="{{ 'on' if not status }}">All</a>
+    <a href="{{ base }}?status=human" class="{{ 'on' if status == 'human' }}">Needs a human</a>
+    <a href="{{ base }}?status=bot" class="{{ 'on' if status == 'bot' }}">Bot</a>
+    <a href="{{ base }}?status=closed" class="{{ 'on' if status == 'closed' }}">Closed</a>
+  </div>
+</div>
+<div class="panel" hx-get="{{ base }}/partials/conversations{{ '?status=' ~ status if status }}"
+     hx-trigger="every 5s" hx-swap="innerHTML">
+  {% include "admin/_conversation_list.html" %}
+</div>
+{% endblock %}

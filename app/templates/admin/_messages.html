@@ -1,0 +1,6 @@
+{% if flash_error %}<div class="error">{{ flash_error }}</div>{% endif %}
+{% for m in messages %}
+  <div class="bubble {{ m.direction }} {{ 'human' if m.sender == 'human' }}" dir="auto">{{ m.body }}<span class="meta">{{ m.sender }} · {{ m.created_at | localtime(tz) }}{% if m.latency_ms is not none %} · {{ m.latency_ms }} ms{% endif %}{% if m.delivery_status and m.direction == 'out' %} · {{ m.delivery_status }}{% endif %}</span></div>
+{% else %}
+  <p class="muted">No messages.</p>
+{% endfor %}

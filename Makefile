@@ -59,3 +59,6 @@ tunnel: ## Expose the local API to Meta with ngrok (see docs/MANUAL_STEPS.md)
 
 ingest: ## Ingest KB docs: make ingest SRC="data/my.pdf https://site/faq" [BUSINESS=1]
 	$(COMPOSE) exec api python -m scripts.ingest $(if $(BUSINESS),--business-id $(BUSINESS),) $(SRC)
+
+create-admin: ## Dashboard login: make create-admin EMAIL=you@x.com PASSWORD='long pass' [BUSINESS=1]
+	$(COMPOSE) exec api python -m scripts.create_admin --email "$(EMAIL)" --password '$(PASSWORD)' $(if $(BUSINESS),--business-id $(BUSINESS),)

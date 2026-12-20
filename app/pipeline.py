@@ -67,7 +67,7 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
     async with deps.sessionmaker() as session:
         business = await convs.resolve_business(session, msg.phone_number_id)
         customer = await convs.upsert_customer(
-            session, business.id, msg.from_wa_id, msg.profile_name
+            session, business.id, msg.from_wa_id, msg.profile_name, simulated=msg.simulated
         )
         conv = await convs.open_conversation(session, business.id, customer.id)
         inserted = await convs.insert_inbound(session, conv.id, msg.wa_message_id, body)

@@ -90,10 +90,13 @@ def queue() -> InMemoryJobQueue:
 
 
 @pytest.fixture
-async def client(queue: InMemoryJobQueue) -> AsyncIterator[AsyncClient]:
+async def client(
+    queue: InMemoryJobQueue, fake_sender: FakeWhatsAppClient
+) -> AsyncIterator[AsyncClient]:
+    from app.llm.fake import ScriptedLLM
     from app.main import create_app
 
-    app = create_app(queue=queue)
+    app = create_app(queue=queue, sender=fake_sender, llm=ScriptedLLM())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
 

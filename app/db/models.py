@@ -58,6 +58,8 @@ class Customer(Base):
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
     wa_id: Mapped[str] = mapped_column(String(32))
     name: Mapped[str | None] = mapped_column(String(200))
+    # Created by the local simulator: never send real WhatsApp messages to this number.
+    simulated: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = _now_col()
 
 
@@ -193,3 +195,13 @@ class Appointment(Base):
 
     service: Mapped[Service] = relationship(lazy="joined")
     customer: Mapped[Customer] = relationship(lazy="joined")
+
+
+class AdminUser(Base):
+    __tablename__ = "admin_users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = _now_col()

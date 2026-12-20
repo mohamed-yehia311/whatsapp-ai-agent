@@ -169,3 +169,30 @@ _Nothing blocked._
 
 **Next**: Phase 5 — JWT admin API + Jinja2/HTMX dashboard.
 
+## Phase 5 — Admin ✅ (2026-12-20)
+**Done**
+- `admin_users` + `customers.simulated` (migration 0005). `make create-admin EMAIL=… PASSWORD=…`.
+- JSON API under `/admin/api` (JWT bearer): login, conversations (filter by status),
+  transcript, status (take over / return to bot / close), manual reply, appointments,
+  KB list/upload (file or URL)/delete. All scoped to the admin's business.
+- Dashboard at `/admin` (Jinja2 + vendored HTMX): login (HttpOnly SameSite cookie), inbox with
+  live refresh and "needs a human" tab, transcript with latency/delivery per message, reply
+  box, take over / return to bot / close, bookings, KB upload. Screenshots in
+  `docs/screenshots/`.
+
+**Verify**
+- `make up && make create-admin EMAIL=owner@demo.local PASSWORD='local-dev-password-1'`, open
+  http://localhost:8000/admin.
+- `make test` (71 tests: auth, expired/forged tokens, tenant isolation, replies, simulator
+  safety, KB upload, dashboard pages), `make lint`.
+
+**Learning notes**
+- *Authentication vs authorization*: the JWT proves *who* you are; filtering every query by
+  the token's `business_id` decides *what* you may see. Tests check both.
+- *Cookie flags are security features*: `HttpOnly` (XSS), `SameSite=Strict` (CSRF), `Secure`
+  (HTTPS only). With them, a server-rendered app needs no CSRF tokens for same-site forms.
+- *Server-rendered + HTMX*: the server returns HTML fragments; HTMX swaps them in. No JS build,
+  no API/state duplication in a frontend framework. See decision 0010.
+
+**Next**: Phase 6 — rate limiting, token caps, metrics, load test, deploy guide.
+

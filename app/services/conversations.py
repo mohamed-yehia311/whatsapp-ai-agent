@@ -32,11 +32,16 @@ async def resolve_business(session: AsyncSession, phone_number_id: str) -> Busin
 
 
 async def upsert_customer(
-    session: AsyncSession, business_id: int, wa_id: str, name: str | None
+    session: AsyncSession,
+    business_id: int,
+    wa_id: str,
+    name: str | None,
+    *,
+    simulated: bool = False,
 ) -> Customer:
     stmt = (
         pg_insert(Customer)
-        .values(business_id=business_id, wa_id=wa_id, name=name)
+        .values(business_id=business_id, wa_id=wa_id, name=name, simulated=simulated)
         .on_conflict_do_update(
             constraint="uq_customers_business_wa",
             set_={"name": func.coalesce(pg_insert(Customer).excluded.name, Customer.name)},
