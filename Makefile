@@ -1,0 +1,51 @@
+# Use the project venv when present, otherwise whatever `python` is on PATH (CI).
+PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
+COMPOSE ?= docker compose
+MSG ?= السلام عليكم، بكم تنظيف الأسنان؟
+FROM ?= 201000000001
+TEST_DATABASE_URL ?= postgresql+asyncpg://agent:agent@localhost:5433/agent_test
+
+.PHONY: help install up down logs ps test test-db lint fmt migrate simulate seed-demo \
+        ingest create-admin check-config loadtest tunnel qr
+
+help: ## Show targets
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
+
+install: ## Install the package + dev tools into the current Python
+	$(PY) -m pip install -e ".[dev]"
+
+up: ## Start api, worker, postgres, redis
+	$(COMPOSE) up -d --build --wait
+	@echo "API: http://localhost:8000  (health: /health, admin: /admin)"
+
+down: ## Stop the stack
+	$(COMPOSE) down
+
+logs: ## Tail api + worker logs
+	$(COMPOSE) logs -f api worker
+
+ps:
+	$(COMPOSE) ps
+
+test-db: ## Start only postgres for the test suite (skipped in CI)
+ifndef CI
+	$(COMPOSE) up -d --wait postgres
+endif
+
+test: test-db ## Run the test suite (needs postgres; fakes for LLM/WhatsApp/Redis)
+	APP_ENV=test TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(PY) -m pytest --cov --cov-report=term-missing:skip-covered
+
+lint: ## ruff (lint + format check) and mypy
+	$(PY) -m ruff check .
+	$(PY) -m ruff format --check .
+	$(PY) -m mypy app scripts
+
+fmt: ## Auto-format
+	$(PY) -m ruff format .
+	$(PY) -m ruff check --fix .
+
+migrate: ## Apply Alembic migrations (inside the api container)
+	$(COMPOSE) exec api alembic upgrade head
+
+simulate: ## Send a fake incoming WhatsApp message: make simulate MSG="..." [FROM=2010...]
+	$(COMPOSE) exec api python -m scripts.simulate --text "$(MSG)" --from-number "$(FROM)"
