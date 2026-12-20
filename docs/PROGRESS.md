@@ -30,3 +30,35 @@ _Nothing blocked._
 
 **Next**: Phase 1 — webhook, signature check, queue, worker dedupe + echo, simulator.
 
+## Phase 1 — Webhook & queue ✅ (2026-12-20)
+**Done**
+- `GET /webhook` (Meta verification challenge) and `POST /webhook` with `X-Hub-Signature-256`
+  HMAC check, payload parser (text, buttons, lists; media → polite "text only" reply).
+- One ARQ job per message (job id = WhatsApp message id); 503 if Redis is down so Meta retries.
+- Worker stores customer / conversation / inbound message, dedupes on the UNIQUE
+  `wa_message_id`, answers with an echo, stores the reply with `latency_ms`, sends it.
+- `WhatsAppClient` (httpx) with retries + exponential backoff + jitter on 429/5xx/network
+  errors; fails fast on 4xx. Fake sender for tests and simulator.
+- Simulator: `make simulate MSG="..."` signs a Meta-shaped payload, posts it and prints the
+  reply from the DB. Simulated messages are never sent to real WhatsApp.
+- `make check-config` validates the real WhatsApp and Gemini credentials without printing
+  them. Result today: both OK (WhatsApp is a Meta *test number*).
+
+**Verify**
+- `make up && make simulate MSG="السلام عليكم"` → `< وصلتني رسالتك: السلام عليكم`
+- `make test` (29 tests, incl. 5 concurrent duplicates → exactly one reply), `make lint`.
+
+**Learning notes**
+- *Fast webhook*: the HTTP handler does only cheap work (HMAC, JSON parse, Redis push,
+  ~5 ms). Anything slow lives in the worker, so Meta never times out and re-sends.
+- *Idempotency*: the database, not the application, guarantees "only once":
+  `INSERT … ON CONFLICT DO NOTHING RETURNING id` is atomic. If two workers race, Postgres lets
+  exactly one insert win. Tests prove it by running 5 copies concurrently.
+- *Backoff with jitter*: each retry waits a random time up to an exponentially growing cap, so
+  many workers do not retry in sync. Only retry errors that can succeed later (429/5xx).
+- *Race found by tests*: concurrent first messages tried to create the same business twice
+  → fixed with `INSERT … ON CONFLICT DO NOTHING` and a partial unique index (one open
+  conversation per customer). See decisions 0002–0005.
+
+**Next**: Phase 2 — LLM client (Gemini + OpenAI), context from last N messages.
+

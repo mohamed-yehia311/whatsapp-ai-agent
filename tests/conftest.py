@@ -35,6 +35,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import reset_settings_cache
 from app.db.base import Base
 from app.db.session import dispose_engine, get_sessionmaker
+from app.pipeline import EchoResponder, PipelineDeps
+from app.queue import InMemoryJobQueue
+from app.whatsapp.client import FakeWhatsAppClient
 
 reset_settings_cache()
 
@@ -82,9 +85,34 @@ async def session() -> AsyncIterator[AsyncSession]:
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
+def queue() -> InMemoryJobQueue:
+    return InMemoryJobQueue()
+
+
+@pytest.fixture
+async def client(queue: InMemoryJobQueue) -> AsyncIterator[AsyncClient]:
     from app.main import create_app
 
-    app = create_app()
+    app = create_app(queue=queue)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture
+def fake_sender() -> FakeWhatsAppClient:
+    return FakeWhatsAppClient(status="sent")
+
+
+@pytest.fixture
+def sim_sender() -> FakeWhatsAppClient:
+    return FakeWhatsAppClient(status="simulated")
+
+
+@pytest.fixture
+def deps(fake_sender: FakeWhatsAppClient, sim_sender: FakeWhatsAppClient) -> PipelineDeps:
+    return PipelineDeps(
+        sessionmaker=get_sessionmaker(),
+        sender=fake_sender,
+        simulator_sender=sim_sender,
+        responder=EchoResponder(),
+    )

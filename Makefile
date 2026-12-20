@@ -49,3 +49,10 @@ migrate: ## Apply Alembic migrations (inside the api container)
 
 simulate: ## Send a fake incoming WhatsApp message: make simulate MSG="..." [FROM=2010...]
 	$(COMPOSE) exec api python -m scripts.simulate --text "$(MSG)" --from-number "$(FROM)"
+
+check-config: ## Validate WhatsApp + Gemini credentials from .env (never prints secrets)
+	$(COMPOSE) exec api python -m scripts.check_config
+
+tunnel: ## Expose the local API to Meta with ngrok (see docs/MANUAL_STEPS.md)
+	@command -v ngrok >/dev/null || { echo "ngrok not installed: https://ngrok.com/download (or: cloudflared tunnel --url http://localhost:8000)"; exit 1; }
+	ngrok http 8000
