@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
-from typing import Literal, Protocol
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -35,6 +35,8 @@ class TurnContext:
     conversation: Conversation
     inbound: IncomingMessage
     history: list[Message]
+    # Side effects requested during the turn (e.g. notify the owner), run after commit.
+    events: list[dict[str, Any]] = field(default_factory=list)
 
 
 class Responder(Protocol):

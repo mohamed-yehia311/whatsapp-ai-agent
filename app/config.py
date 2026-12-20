@@ -31,14 +31,20 @@ class Settings(BaseSettings):
     # --- LLM ---------------------------------------------------------------
     llm_provider: Literal["gemini", "openai", "fake"] = "gemini"
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
-    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_embedding_model: str = "gemini-embedding-2"
+    gemini_api_base: str = "https://generativelanguage.googleapis.com/v1beta"
+    # "" = model default; a level ("minimal", "low", ...) for Gemini 3+; a number = budget.
+    gemini_thinking: str = ""
     openai_api_key: SecretStr | None = None
     openai_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
+    openai_api_base: str = "https://api.openai.com/v1"
     embedding_dim: int = 768
     llm_timeout_s: float = 30.0
     llm_max_retries: int = 5
+    llm_max_output_tokens: int = 1024
+    agent_max_steps: int = 4
     history_messages: int = 10
 
     # --- WhatsApp Cloud API -------------------------------------------------

@@ -4,7 +4,16 @@ Each phase entry: what was done, how to verify, what's next, and the backend
 concepts behind it (learning notes). Newest at the bottom.
 
 ## Config issues
-_None recorded yet._
+- **`GEMINI_MODEL` default `gemini-2.5-flash` → HTTP 404** "This model models/gemini-2.5-flash
+  is no longer available to new users" (found 2026-12-20, Phase 2). The model is still listed
+  by the API, so only a real call shows it. *Fixed in code*: default is now
+  `gemini-3.5-flash-lite` (+ `gemini-embedding-2`). Your `.env` does not set `GEMINI_MODEL`,
+  so nothing to do. If you ever set it, use a model that `make check-config` reports as OK.
+- **WhatsApp number is Meta's *Test Number*** (credentials valid, checked with
+  `make check-config`). A test number can only message up to 5 pre-registered recipient
+  phones: add your phone in Meta → WhatsApp → API Setup (see `docs/MANUAL_STEPS.md` §1.6).
+  If your access token is the temporary one from API Setup it expires after 24 h; see §2 for
+  a permanent token.
 
 ## Blocked
 _Nothing blocked._
@@ -61,4 +70,34 @@ _Nothing blocked._
   conversation per customer). See decisions 0002–0005.
 
 **Next**: Phase 2 — LLM client (Gemini + OpenAI), context from last N messages.
+
+## Phase 2 — Conversations & LLM ✅ (2026-12-20)
+**Done**
+- `LLMClient` interface with Gemini (default) and OpenAI implementations over plain `httpx`
+  (chat with function calling + embeddings), shared 429/5xx retry with backoff + jitter that
+  honours Gemini's `retryDelay`. `OfflineLLM` when no key; `ScriptedLLM` for tests.
+- `AgentResponder`: system prompt (business name, local time, language/dialect rule), last
+  `HISTORY_MESSAGES` messages as context, tool-calling loop (tools arrive in Phases 3–4),
+  token usage accumulated in `conversations.tokens_used`, `latency_ms` stored per reply
+  (measured from webhook receipt, so queue time is included).
+- `make check-config` now makes a real tiny Gemini call (listing models was not enough).
+
+**Verify**
+- `make up && make simulate MSG="السلام عليكم، ازيك؟" FROM=201000000002` → Egyptian-Arabic
+  reply in ~1–1.7 s; then `make simulate MSG="What did I just say?" FROM=201000000002` → it
+  remembers.
+- `make test` (44 tests), `make lint`.
+
+**Learning notes**
+- *Interfaces for external services*: the worker only knows `LLMClient`. Gemini, OpenAI and
+  the fakes are interchangeable, so tests are fast and offline, and switching provider is
+  one env var.
+- *Tool calling*: the model does not run code; it returns "call search_kb with {query}". We
+  run it, send the JSON result back, and the model writes the final answer. The loop is
+  capped (`AGENT_MAX_STEPS`) so a confused model cannot spin forever (or burn tokens).
+- *Measure, don't assume*: the "default" model from docs was retired for new keys; a real
+  call found it. See decision 0006.
+
+**Next**: Phase 3 — knowledge base ingestion (PDF/DOCX/TXT/URL) → chunks → pgvector,
+`search_kb` tool.
 

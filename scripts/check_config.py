@@ -69,7 +69,31 @@ async def check_gemini(settings: Settings, http: httpx.AsyncClient) -> tuple[boo
         flash = sorted(n for n in names if "flash" in n)[-8:]
         emb = sorted(n for n in names if "embedding" in n)
         return False, "; ".join(problems) + f". Available flash: {flash}; embedding: {emb}"
-    return True, f"key ok; {settings.gemini_model} and {settings.gemini_embedding_model} available"
+    # Listed is not enough (retired models stay listed for old users): make a tiny real call.
+    gen = await http.post(
+        f"{base}/models/{settings.gemini_model}:generateContent",
+        headers=headers,
+        json={
+            "contents": [{"role": "user", "parts": [{"text": "Reply with: ok"}]}],
+            "generationConfig": {"maxOutputTokens": 16},
+        },
+    )
+    if gen.status_code != 200:
+        return False, f"GEMINI_MODEL={settings.gemini_model!r}: HTTP {gen.status_code}: {_err(gen)}"
+    emb_resp = await http.post(
+        f"{base}/models/{settings.gemini_embedding_model}:embedContent",
+        headers=headers,
+        json={
+            "content": {"parts": [{"text": "ok"}]},
+            "outputDimensionality": settings.embedding_dim,
+        },
+    )
+    if emb_resp.status_code != 200:
+        return False, (
+            f"GEMINI_EMBEDDING_MODEL={settings.gemini_embedding_model!r}: "
+            f"HTTP {emb_resp.status_code}: {_err(emb_resp)}"
+        )
+    return True, f"key ok; {settings.gemini_model} and {settings.gemini_embedding_model} answer"
 
 
 async def main() -> int:

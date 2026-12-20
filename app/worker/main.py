@@ -7,10 +7,13 @@ from typing import Any, ClassVar
 
 from arq.connections import RedisSettings
 
+from app.agent.agent import AgentResponder
+from app.agent.registry import build_tool_registry
 from app.config import get_settings, missing_config_warnings
 from app.db.session import dispose_engine, get_sessionmaker
+from app.llm.factory import build_llm
 from app.logging import bind_log_context, configure_logging, reset_log_context
-from app.pipeline import EchoResponder, PipelineDeps, handle_incoming
+from app.pipeline import PipelineDeps, handle_incoming
 from app.queue import PROCESS_INCOMING
 from app.whatsapp.client import FakeWhatsAppClient, build_whatsapp_sender
 from app.whatsapp.parser import IncomingMessage
@@ -24,7 +27,7 @@ def build_deps() -> PipelineDeps:
         sessionmaker=get_sessionmaker(),
         sender=build_whatsapp_sender(settings),
         simulator_sender=FakeWhatsAppClient(status="simulated"),
-        responder=EchoResponder(),
+        responder=AgentResponder(build_llm(settings), settings, tools=build_tool_registry),
         history_messages=settings.history_messages,
     )
 
