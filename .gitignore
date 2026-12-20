@@ -224,3 +224,7 @@ __marimo__/
 
 # Playwright MCP artifacts
 .playwright-mcp/
+
+# Optional local wheel cache for offline/slow-network docker builds (make wheelhouse)
+wheelhouse/*
+!wheelhouse/.gitkeep
