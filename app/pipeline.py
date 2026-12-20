@@ -92,6 +92,11 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
         history = await convs.recent_messages(session, locked.id, deps.history_messages)
         ctx = TurnContext(business_row, locked.customer, locked, msg, history)
 
+        if locked.status != "bot":
+            # A human owns this conversation: store the message, do not answer.
+            await session.commit()
+            logger.info("conversation is with a human: bot stays silent")
+            return "silent"
         if msg.text is None:
             reply: str | None = UNSUPPORTED_TYPE_REPLY
         else:
@@ -108,8 +113,35 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
 
     # --- 4. send outside the transaction ---
     await deliver(deps, msg.from_wa_id, reply, out_id, simulated=msg.simulated)
+    await run_events(deps, ctx, simulated=msg.simulated)
     logger.info("replied", extra={"latency_ms": latency_ms})
     return "replied"
+
+
+async def run_events(deps: PipelineDeps, ctx: TurnContext, *, simulated: bool) -> None:
+    """Side effects requested by tools, run after the turn is committed."""
+    for event in ctx.events:
+        if event.get("type") == "handoff":
+            await notify_owner(deps, ctx, str(event.get("reason", "")), simulated=simulated)
+
+
+async def notify_owner(
+    deps: PipelineDeps, ctx: TurnContext, reason: str, *, simulated: bool
+) -> None:
+    owner = (ctx.business.settings or {}).get("owner_wa_id")
+    if not owner:
+        logger.info("handoff: no owner_wa_id configured; visible in the admin dashboard only")
+        return
+    who = ctx.customer.name or "عميل"
+    text_ = (
+        f"🔔 طلب تحويل لموظف\nالعميل: {who} (+{ctx.customer.wa_id})\nالسبب: {reason}\n"
+        f"افتح لوحة التحكم للرد: /admin/conversations/{ctx.conversation.id}"
+    )
+    sender = deps.simulator_sender if simulated else deps.sender
+    try:
+        await sender.send_text(str(owner), text_)
+    except WhatsAppError as exc:
+        logger.error("owner notification failed: %s", exc)
 
 
 async def deliver(

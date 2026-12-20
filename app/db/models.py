@@ -3,23 +3,26 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -27,6 +30,7 @@ from app.db.base import Base
 CONVERSATION_STATUSES = ("bot", "human", "closed")
 MESSAGE_DIRECTIONS = ("in", "out")
 MESSAGE_SENDERS = ("customer", "bot", "human", "system")
+APPOINTMENT_STATUSES = ("booked", "cancelled")
 # Fixed by the migration (vector(768)). Changing it needs a new migration + re-ingest.
 EMBEDDING_DIM = 768
 
@@ -147,3 +151,45 @@ class EmbeddingCache(Base):
     key: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     created_at: Mapped[datetime] = _now_col()
+
+
+class Service(Base):
+    __tablename__ = "services"
+    __table_args__ = (UniqueConstraint("business_id", "name", name="uq_services_business_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    duration_min: Mapped[int] = mapped_column(Integer)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Appointment(Base):
+    __tablename__ = "appointments"
+    __table_args__ = (
+        CheckConstraint(f"status IN {APPOINTMENT_STATUSES}", name="status"),
+        CheckConstraint("ends_at > starts_at", name="positive_duration"),
+        # No double booking, enforced by Postgres: two *booked* appointments of the same
+        # business may not overlap in time (btree_gist allows `=` inside a GiST index).
+        ExcludeConstraint(
+            ("business_id", "="),
+            (text("tstzrange(starts_at, ends_at, '[)')"), "&&"),
+            name="ex_appointments_no_overlap",
+            using="gist",
+            where=text("status = 'booked'"),
+        ),
+        Index("ix_appointments_customer", "customer_id", "starts_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
+    service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="booked")
+    created_at: Mapped[datetime] = _now_col()
+
+    service: Mapped[Service] = relationship(lazy="joined")
+    customer: Mapped[Customer] = relationship(lazy="joined")

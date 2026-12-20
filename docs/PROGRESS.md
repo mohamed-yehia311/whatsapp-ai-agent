@@ -136,3 +136,36 @@ _Nothing blocked._
 
 **Next**: Phase 4 — services, slots, appointments without double booking, handoff to human.
 
+## Phase 4 — Booking & handoff ✅ (2026-12-20)
+**Done**
+- Tables `services`, `appointments` with a Postgres **exclusion constraint** (no overlapping
+  booked appointments per business) + CHECKs; migration 0004.
+- Booking service: opening hours per weekday (business settings), 30-min grid, minimum
+  notice, horizon, timezone-aware; book inside a SAVEPOINT and turn constraint violations into
+  `SlotTaken`; cancel (own appointments only); max 3 upcoming per customer.
+- Agent tools: `list_available_slots` (suggests the next open day when full/closed),
+  `book_appointment`, `list_my_appointments`, `cancel_appointment`, `handoff_to_human`.
+  Reschedule = book new + cancel old (in the prompt). Services list is in the system prompt.
+- Handoff: conversation → `human`, owner notified on WhatsApp (`settings.owner_wa_id`), and
+  the bot stays silent (no LLM call) while a human owns the chat.
+
+**Verify** (live, real Gemini, 2026-12-20)
+- "عايز احجز تنظيف أسنان يوم السبت الجاي" → lists Saturday slots; "الساعة 12 الظهر تمام" →
+  "تم حجز تنظيف الأسنان … السبت 2026-12-26 الساعة 12:00"; "ممكن تقولي مواعيدي؟" → lists
+  it; "عايز أكلم حد من العيادة" → handed off; next message → no reply. 1.5–2.3 s per reply.
+- `make test` (64 tests incl. 5 concurrent bookings → exactly 1 succeeds), `make lint`.
+
+**Learning notes**
+- *Let the database enforce invariants*: application checks race; constraints do not. An
+  exclusion constraint is a generalized UNIQUE: "no two rows where these operators all
+  match" — here `business_id =` and time ranges overlap `&&`.
+- *Savepoints*: a failed INSERT aborts the whole Postgres transaction. `begin_nested()` opens
+  a SAVEPOINT so only the booking attempt is rolled back, not the conversation.
+- *Deadlocks are normal under concurrency*: the concurrent-booking test failed 1 run in 4
+  with `deadlock detected`. Postgres picks a victim; the code treats that as "slot taken".
+- *Side effects after commit*: tools record events; network calls (owner notification) run
+  after the transaction commits, so we never notify about something that got rolled back.
+  See decisions 0008–0009.
+
+**Next**: Phase 5 — JWT admin API + Jinja2/HTMX dashboard.
+
