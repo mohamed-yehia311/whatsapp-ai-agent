@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     llm_max_retries: int = 5
     llm_max_output_tokens: int = 1024
     agent_max_steps: int = 4
+    kb_top_k: int = 4
+    kb_min_score: float = 0.0  # let the model judge relevance; raise to filter
     history_messages: int = 10
 
     # --- WhatsApp Cloud API -------------------------------------------------

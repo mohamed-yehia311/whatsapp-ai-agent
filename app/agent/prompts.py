@@ -24,8 +24,8 @@ def build_system_prompt(
         lines.append(
             "For any question about the business (services, prices, hours, location, policies) "
             "call search_kb first and answer ONLY from its results. Never invent prices, times "
-            "or policies. If the answer is not in the results, say you don't know and offer to "
-            "connect a staff member."
+            "or policies. If the results do not mention it, say you don't have that information "
+            "(never claim the business does not offer it) and offer to connect a staff member."
         )
     if "list_available_slots" in tool_names:
         lines.append(

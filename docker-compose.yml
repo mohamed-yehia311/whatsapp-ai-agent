@@ -8,6 +8,8 @@ x-app: &app
   environment:
     DATABASE_URL: postgresql+asyncpg://agent:agent@postgres:5432/agent
     REDIS_URL: redis://redis:6379/0
+  volumes:
+    - ./data:/app/data:ro   # KB files to ingest
   depends_on:
     postgres:
       condition: service_healthy

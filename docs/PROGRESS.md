@@ -101,3 +101,38 @@ _Nothing blocked._
 **Next**: Phase 3 — knowledge base ingestion (PDF/DOCX/TXT/URL) → chunks → pgvector,
 `search_kb` tool.
 
+## Phase 3 — Knowledge base (RAG) ✅ (2026-12-20)
+**Done**
+- Tables `kb_documents`, `kb_chunks` (`vector(768)` + HNSW cosine index), `embedding_cache`.
+- Loaders: PDF (pypdf), DOCX (python-docx, incl. tables), TXT/MD, HTML files, URLs
+  (httpx + BeautifulSoup, scripts/nav/footer stripped). Arabic kept byte-for-byte.
+- Heading/paragraph/sentence-aware chunker with overlap; ingest with embedding cache;
+  re-ingesting a source replaces it.
+- `search_kb` tool (top-k cosine search scoped to the business) registered in the agent; the
+  system prompt tells the model to answer only from results.
+- CLI: `make ingest SRC="data/demo/clinic_kb.md https://…"`; fictional Arabic demo KB in
+  `data/demo/clinic_kb.md` (used by tests and later by `make seed-demo`). Upload via the admin
+  API comes in Phase 5.
+
+**Verify** (live, real Gemini, 2026-12-20)
+- `make ingest SRC="data/demo/clinic_kb.md"` → 7 chunks.
+- `make simulate MSG="بكم تنظيف الأسنان؟"` → "تنظيف الأسنان وإزالة الجير بـ 400 جنيه، ومدة
+  الجلسة حوالي 45 دقيقة. تحب أحجز لك موعد؟" (~3.0 s end-to-end incl. 2 LLM calls + embedding).
+- English question → English answer from the Arabic KB ("we work with Misr Insurance and
+  Allianz…"). Unknown topic → offers a staff member (prompt tightened to not invent "we don't
+  offer it").
+- `make test` (53 tests), `make lint`.
+
+**Learning notes**
+- *RAG*: embed the documents once; at question time embed the question and fetch the nearest
+  chunks (cosine distance, `<=>` in pgvector), then let the model answer from those chunks
+  only. The model never "knows" prices; it reads them.
+- *Indexing*: an HNSW index is a navigable graph of vectors; queries hop through it instead of
+  comparing against every row (approximate, but recall is ~99% at these sizes).
+- *Chunk boundaries matter*: big chunks mix topics and dilute similarity; a chunk without its
+  heading loses context. Overlap keeps facts that straddle a boundary.
+- *Caching saves quota*: identical text → identical vector, so a hash-keyed cache table
+  turns repeated work into a primary-key lookup. See decision 0007.
+
+**Next**: Phase 4 — services, slots, appointments without double booking, handoff to human.
+

@@ -5,12 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -25,6 +27,8 @@ from app.db.base import Base
 CONVERSATION_STATUSES = ("bot", "human", "closed")
 MESSAGE_DIRECTIONS = ("in", "out")
 MESSAGE_SENDERS = ("customer", "bot", "human", "system")
+# Fixed by the migration (vector(768)). Changing it needs a new migration + re-ingest.
+EMBEDDING_DIM = 768
 
 
 def _now_col() -> Mapped[datetime]:
@@ -96,4 +100,50 @@ class Message(Base):
     body: Mapped[str] = mapped_column(Text)
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     delivery_status: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = _now_col()
+
+
+class KbDocument(Base):
+    __tablename__ = "kb_documents"
+    __table_args__ = (Index("ix_kb_documents_business_source", "business_id", "source"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(300))
+    source: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = _now_col()
+
+
+class KbChunk(Base):
+    __tablename__ = "kb_chunks"
+    __table_args__ = (
+        Index(
+            "ix_kb_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_kb_chunks_business", "business_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("kb_documents.id", ondelete="CASCADE"))
+    # Denormalized from the document so search filters without a join.
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+    meta: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
+
+    document: Mapped[KbDocument] = relationship(lazy="joined")
+
+
+class EmbeddingCache(Base):
+    """sha256(provider/model/dim/task/text) -> vector. Saves free-tier quota on re-ingest
+    and on repeated customer questions."""
+
+    __tablename__ = "embedding_cache"
+
+    key: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     created_at: Mapped[datetime] = _now_col()

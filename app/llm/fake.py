@@ -19,15 +19,24 @@ _WORD = re.compile(r"\w+", re.UNICODE)
 _TASHKEEL = re.compile(r"[\u064B-\u0652\u0670]")
 
 
+def _bucket(feature: str, dim: int) -> tuple[int, float]:
+    h = int.from_bytes(hashlib.blake2b(feature.encode(), digest_size=8).digest(), "big")
+    return h % dim, (1.0 if (h >> 63) == 0 else -1.0)
+
+
 def hash_embed(text: str, dim: int) -> list[float]:
+    """Whole words weigh most; character trigrams add tolerance to spelling/affixes."""
     vec = [0.0] * dim
     for word in _WORD.findall(_TASHKEEL.sub("", text.lower())):
-        word = word.removeprefix("ال") if len(word) > 4 else word
+        if len(word) > 4 and word.startswith("ال"):
+            word = word[2:]
+        word = word.replace("أ", "ا").replace("إ", "ا").replace("ة", "ه").replace("ى", "ي")
+        idx, sign = _bucket("w:" + word, dim)
+        vec[idx] += sign
         padded = f"#{word}#"
-        grams = [padded[i : i + 3] for i in range(max(1, len(padded) - 2))] + [word]
-        for gram in grams:
-            h = int.from_bytes(hashlib.blake2b(gram.encode(), digest_size=8).digest(), "big")
-            vec[h % dim] += 1.0 if (h >> 63) == 0 else -1.0
+        for i in range(max(1, len(padded) - 2)):
+            idx, sign = _bucket(padded[i : i + 3], dim)
+            vec[idx] += 0.25 * sign
     norm = math.sqrt(sum(v * v for v in vec)) or 1.0
     return [v / norm for v in vec]
 

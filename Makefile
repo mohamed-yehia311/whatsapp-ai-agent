@@ -56,3 +56,6 @@ check-config: ## Validate WhatsApp + Gemini credentials from .env (never prints 
 tunnel: ## Expose the local API to Meta with ngrok (see docs/MANUAL_STEPS.md)
 	@command -v ngrok >/dev/null || { echo "ngrok not installed: https://ngrok.com/download (or: cloudflared tunnel --url http://localhost:8000)"; exit 1; }
 	ngrok http 8000
+
+ingest: ## Ingest KB docs: make ingest SRC="data/my.pdf https://site/faq" [BUSINESS=1]
+	$(COMPOSE) exec api python -m scripts.ingest $(if $(BUSINESS),--business-id $(BUSINESS),) $(SRC)
