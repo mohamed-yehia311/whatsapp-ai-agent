@@ -55,7 +55,8 @@ def _chunk_plain(text: str, max_chars: int, overlap: int) -> list[str]:
 
 def _sections(text: str) -> list[tuple[str, str]]:
     sections: list[tuple[str, str]] = []
-    heading, body = "", []
+    heading = ""
+    body: list[str] = []
     for line in text.splitlines():
         if line.lstrip().startswith("#"):
             if "".join(body).strip():
