@@ -81,22 +81,22 @@ basic metrics (p50/p95 reply latency, jobs/min). Load test the webhook + worker
 (Locust or k6) and put the numbers in README. Deploy guide for a VPS (Caddy + TLS).
 Record a 1-minute demo video (Arabic conversation: question → answer → booking → handoff).
 
-**Phase 7 — n8n integration (shows both skills)**
-Outbound webhooks from the API on events (`appointment.booked`, `conversation.handoff`).
-Ship an exported n8n workflow in `n8n/` that receives them and: adds the booking to
-Google Sheets/Calendar and notifies the owner on Telegram. Document how to import it.
-
-**Phase 8 — Public demo**
+**Phase 7 — WhatsApp demo (the demo channel is WhatsApp only; no n8n for now)**
 - Seed a fictional demo business ("عيادة الابتسامة" dental clinic): Arabic KB (services,
   prices, hours, FAQ), services, and open slots. `make seed-demo`.
-- Web chat demo page (`/demo`): same agent, same tools, web channel instead of WhatsApp,
-  so anyone can try it without being on the WhatsApp test allowlist. Mobile-friendly, RTL.
-- Demo safety: per-IP rate limit, daily cost cap, conversations auto-deleted after 24h,
-  no real personal data.
+- Demo mode for a public WhatsApp number: per-number rate limit, daily LLM cost cap,
+  conversations auto-deleted after 24h, a short Arabic welcome message explaining it is a
+  demo bot, and a `/reset` command to start over. No real personal data.
 - Read-only admin view of demo conversations (`/demo/admin`) to show the dashboard side.
-- Deploy to a cheap VPS behind Caddy with a public URL.
+- Local dev: document exposing the webhook with a tunnel (cloudflared or ngrok) so Meta can
+  reach it; `make tunnel` if practical.
+- Production: deploy to a VPS behind Caddy (HTTPS) with Docker Compose; document the
+  webhook URL to paste into Meta and a `wa.me/<number>` link + QR code for the README.
 - Record a 60–90s video: phone on WhatsApp (left) + admin dashboard (right):
   question → answer from KB → booking → handoff → owner replies.
+- Put every step only the owner can do in `docs/MANUAL_STEPS.md`.
+
+(Later, optional: n8n integration via outbound event webhooks.)
 
 ## Definition of done (portfolio)
 - One-command local start, CI green, test coverage on core paths
