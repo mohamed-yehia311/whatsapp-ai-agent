@@ -17,6 +17,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Business, Conversation, Customer, Message
+from app.ratelimit import Counter
 from app.services import conversations as convs
 from app.whatsapp.client import WhatsAppError, WhatsAppSender
 from app.whatsapp.parser import IncomingMessage
@@ -26,6 +27,8 @@ logger = logging.getLogger(__name__)
 Outcome = Literal["duplicate", "replied", "silent"]
 
 UNSUPPORTED_TYPE_REPLY = "عذرًا، أستطيع حاليًا قراءة الرسائل النصية فقط. اكتب سؤالك من فضلك."
+RATE_LIMITED_REPLY = "رسائل كثيرة في وقت قصير 🙏 من فضلك انتظر دقيقة ثم أرسل سؤالك."
+COST_CAP_REPLY = "شكرًا لصبرك! سأحوّل المحادثة لأحد الموظفين ليكمل معك."
 
 
 @dataclass
@@ -57,6 +60,9 @@ class PipelineDeps:
     simulator_sender: WhatsAppSender
     responder: Responder
     history_messages: int = 10
+    counter: Counter | None = None  # Redis counters; None disables rate limiting
+    rate_limit_per_minute: int = 10
+    conversation_token_cap: int = 60_000
 
 
 async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
@@ -97,8 +103,21 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
             await session.commit()
             logger.info("conversation is with a human: bot stays silent")
             return "silent"
-        if msg.text is None:
-            reply: str | None = UNSUPPORTED_TYPE_REPLY
+        reply: str | None
+        limited = await _rate_limited(deps, business_row.id, msg.from_wa_id)
+        if limited == "silent":
+            await session.commit()
+            return "silent"
+        if limited == "warn":
+            reply = RATE_LIMITED_REPLY
+        elif msg.text is None:
+            reply = UNSUPPORTED_TYPE_REPLY
+        elif locked.tokens_used >= deps.conversation_token_cap:
+            # Cost guard: a runaway conversation goes to a human instead of the LLM.
+            locked.status = "human"
+            locked.handoff_reason = "LLM token cap reached for this conversation"
+            ctx.events.append({"type": "handoff", "reason": locked.handoff_reason})
+            reply = COST_CAP_REPLY
         else:
             reply = await deps.responder.respond(session, ctx)
         if reply is None:
@@ -116,6 +135,21 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
     await run_events(deps, ctx, simulated=msg.simulated)
     logger.info("replied", extra={"latency_ms": latency_ms})
     return "replied"
+
+
+async def _rate_limited(deps: PipelineDeps, business_id: int, wa_id: str) -> str | None:
+    """None = ok; "warn" = first message over the limit (tell them once); "silent" = drop."""
+    if deps.counter is None:
+        return None
+    try:
+        count = await deps.counter.hit(f"cust:{business_id}:{wa_id}", 60)
+    except Exception:  # Redis trouble must not take the bot down
+        logger.exception("rate limiter unavailable")
+        return None
+    if count <= deps.rate_limit_per_minute:
+        return None
+    logger.warning("rate limited", extra={"count": count})
+    return "warn" if count == deps.rate_limit_per_minute + 1 else "silent"
 
 
 async def run_events(deps: PipelineDeps, ctx: TurnContext, *, simulated: bool) -> None:

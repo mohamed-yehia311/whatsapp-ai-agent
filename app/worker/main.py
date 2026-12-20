@@ -6,6 +6,7 @@ import logging
 from typing import Any, ClassVar
 
 from arq.connections import RedisSettings
+from redis.asyncio import Redis
 
 from app.agent.agent import AgentResponder
 from app.agent.registry import build_tool_registry
@@ -15,6 +16,7 @@ from app.llm.factory import build_llm
 from app.logging import bind_log_context, configure_logging, reset_log_context
 from app.pipeline import PipelineDeps, handle_incoming
 from app.queue import PROCESS_INCOMING
+from app.ratelimit import RedisCounter
 from app.whatsapp.client import FakeWhatsAppClient, build_whatsapp_sender
 from app.whatsapp.parser import IncomingMessage
 
@@ -29,6 +31,9 @@ def build_deps() -> PipelineDeps:
         simulator_sender=FakeWhatsAppClient(status="simulated"),
         responder=AgentResponder(build_llm(settings), settings, tools=build_tool_registry),
         history_messages=settings.history_messages,
+        counter=RedisCounter(Redis.from_url(settings.redis_url)),
+        rate_limit_per_minute=settings.rate_limit_per_minute,
+        conversation_token_cap=settings.conversation_token_cap,
     )
 
 

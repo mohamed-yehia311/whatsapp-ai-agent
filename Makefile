@@ -62,3 +62,10 @@ ingest: ## Ingest KB docs: make ingest SRC="data/my.pdf https://site/faq" [BUSIN
 
 create-admin: ## Dashboard login: make create-admin EMAIL=you@x.com PASSWORD='long pass' [BUSINESS=1]
 	$(COMPOSE) exec api python -m scripts.create_admin --email "$(EMAIL)" --password '$(PASSWORD)' $(if $(BUSINESS),--business-id $(BUSINESS),)
+
+N ?= 500
+C ?= 50
+loadtest: ## Load test webhook + worker with the offline LLM: make loadtest N=1000 C=50
+	$(COMPOSE) -f docker-compose.yml -f docker-compose.loadtest.yml up -d --wait worker
+	$(PY) -m scripts.loadtest --messages $(N) --concurrency $(C) --json-out docs/loadtest-latest.json; \
+	  status=$$?; $(COMPOSE) up -d --wait worker; exit $$status

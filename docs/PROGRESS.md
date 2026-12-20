@@ -196,3 +196,38 @@ _Nothing blocked._
 
 **Next**: Phase 6 — rate limiting, token caps, metrics, load test, deploy guide.
 
+## Phase 6 — Hardening & proof ✅ (2026-12-21)
+**Done**
+- Per-customer rate limit (Redis fixed window, 10/min default; one polite warning then silent;
+  fails open if Redis is down). Per-conversation LLM token cap → automatic handoff.
+- Request-logging middleware (JSON line per request with `x-request-id`, duration, status);
+  job logs carry `wa_message_id`.
+- `GET /admin/api/metrics` (admin JWT): p50/p95/p99 reply latency, jobs/min, failed sends,
+  conversations awaiting a human, total tokens, for 5 min / 1 h / 24 h — computed in SQL.
+- `scripts/loadtest.py` + `make loadtest` (offline-LLM worker overlay
+  `docker-compose.loadtest.yml`). Results in README and `docs/loadtest-*.json`.
+- Production deploy: `docker-compose.prod.yml` (Caddy auto-HTTPS, no DB/Redis ports exposed,
+  `APP_ENV=prod`, Redis AOF, log rotation), `deploy/Caddyfile`, guide in `docs/DEPLOY.md`.
+- Demo video: only the owner can record it → `docs/MANUAL_STEPS.md` (Phase 7 adds the script).
+
+**Verify**
+- `make test` (77 tests), `make lint`, `make loadtest N=500 C=50`.
+- Measured: 500 messages at concurrency 50 → 0 errors, webhook p50 170 ms / p95 780 ms,
+  ~5,900 jobs/min end to end; at concurrency 10 webhook p50 13 ms / p95 32 ms.
+
+**Note (workaround)**: rebuilding the Docker image kept timing out downloading packages
+from PyPI inside `docker build` (3 attempts, network). The load test therefore ran the API and
+worker from the local venv against the Docker Postgres/Redis (same code, same settings,
+`LLM_PROVIDER=fake`). The image rebuild was retried in the background.
+
+**Learning notes**
+- *Fail open vs fail closed*: the rate limiter fails open (Redis down → still answer), the
+  webhook signature check fails closed (no secret in prod → reject). Pick per risk.
+- *Percentiles, not averages*: p95 tells you what the slowest 1-in-20 customer sees; the mean
+  hides it. `percentile_cont` computes them in Postgres.
+- *Queue wait is latency too*: when 500 messages arrive in 3 s, the webhook stays fast but
+  replies wait their turn. Throughput (jobs/min) and latency (p95) are different questions;
+  more worker processes raise the first and cut the second. See decisions 0011–0012.
+
+**Next**: Phase 7 — demo business seed, demo mode, read-only demo dashboard, tunnel, QR.
+

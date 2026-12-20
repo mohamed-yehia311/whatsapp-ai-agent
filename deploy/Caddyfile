@@ -1,0 +1,21 @@
+# Caddy terminates TLS (automatic Let's Encrypt certificates) and proxies to the API.
+# DOMAIN comes from the environment (docker-compose.prod.yml / .env).
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Meta needs only /webhook; the dashboard is under /admin (and /demo/admin in demo mode).
+	reverse_proxy api:8000
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

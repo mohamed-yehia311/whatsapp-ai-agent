@@ -1,0 +1,26 @@
+{
+  "webhook": {
+    "requests": 300,
+    "concurrency": 10,
+    "errors": 0,
+    "duration_s": 0.53,
+    "requests_per_s": 566.9,
+    "latency_ms": {
+      "p50": 13.2,
+      "p95": 31.5,
+      "p99": 79.6,
+      "mean": 16.4
+    }
+  },
+  "pipeline": {
+    "replied": 300,
+    "expected": 300,
+    "pipeline_duration_s": 3.06,
+    "jobs_per_min": 5883,
+    "reply_latency_ms": {
+      "p50": 1755,
+      "p95": 2926,
+      "p99": 3013
+    }
+  }
+}

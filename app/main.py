@@ -10,13 +10,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.api import admin_api, dashboard, health, webhook
+from app.api import admin_api, dashboard, health, metrics, webhook
 from app.api.templating import STATIC_DIR
 from app.config import get_settings, missing_config_warnings
 from app.db.session import dispose_engine
 from app.llm.base import LLMClient
 from app.llm.factory import build_llm
 from app.logging import configure_logging
+from app.middleware import request_logging
 from app.queue import ArqJobQueue, JobQueue
 from app.whatsapp.client import WhatsAppSender, build_whatsapp_sender
 
@@ -49,6 +50,8 @@ def create_app(
     app.include_router(webhook.router)
     app.include_router(admin_api.router)
     app.include_router(dashboard.router)
+    app.include_router(metrics.router)
+    app.middleware("http")(request_logging)
 
     @app.exception_handler(dashboard.LoginRequired)
     async def _to_login(request: Request, exc: dashboard.LoginRequired) -> Response:

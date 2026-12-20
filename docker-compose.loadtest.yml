@@ -1,0 +1,7 @@
+# Overlay for `make loadtest`: the worker uses the offline LLM so the numbers measure this
+# system (webhook, Redis, worker, Postgres, pgvector), not Gemini's latency or quota.
+services:
+  worker:
+    environment:
+      LLM_PROVIDER: fake
+      RATE_LIMIT_PER_MINUTE: "100000"
