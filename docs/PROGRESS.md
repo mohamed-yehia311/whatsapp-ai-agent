@@ -16,7 +16,12 @@ concepts behind it (learning notes). Newest at the bottom.
   a permanent token.
 
 ## Blocked
-_Nothing blocked._
+- **`docker build` timed out downloading packages from PyPI** (Phase 6–7, 4 attempts:
+  `ReadTimeoutError: HTTPSConnectionPool(host='files.pythonhosted.org')`; every change to
+  `pyproject.toml`/`Dockerfile` invalidates the pip layer). *Workaround*: `make wheelhouse`
+  downloads all wheels once on the host into `wheelhouse/` (git-ignored); the Dockerfile installs
+  from it offline when present and falls back to PyPI (with longer timeout + retries) when not.
+  Builds now finish in about a minute. CI is unaffected (GitHub runners have a fast network).
 
 ## Phase 0 — Skeleton ✅ (2026-12-20)
 **Done**
@@ -231,3 +236,42 @@ worker from the local venv against the Docker Postgres/Redis (same code, same se
 
 **Next**: Phase 7 — demo business seed, demo mode, read-only demo dashboard, tunnel, QR.
 
+## Phase 7 — WhatsApp demo ✅ (2026-12-21)
+**Done**
+- `make seed-demo`: fictional dental clinic "عيادة الابتسامة" (hours, 6 services with prices,
+  Arabic KB in `data/demo/clinic_kb.md`), idempotent; binds the clinic to the configured
+  WhatsApp number. Optional `DEMO_OWNER_WA_ID` receives handoff alerts.
+- Demo mode (`DEMO_MODE=true`, or `make demo` locally): short Arabic welcome on the first
+  message (stored as `system`, never sent to the LLM), `/reset` (deletes the number's data
+  via `ON DELETE CASCADE`), per-number daily message quota, global daily token budget,
+  24 h retention cron in the worker.
+- `/demo/admin`: read-only dashboard (no reply/status/KB actions, phone numbers masked);
+  404 when demo mode is off.
+- Tunnel: `make tunnel` (ngrok; cloudflared alternative printed) + `docs/MANUAL_STEPS.md` §1.
+  `make qr NUMBER=…` writes the `wa.me` link + QR code. Deploy: `docs/DEPLOY.md` (Phase 6).
+- README rewritten (problem, architecture diagram, quick start, measured numbers, deploy)
+  with a demo GIF recorded from the running stack (`docs/screenshots/demo.gif`).
+- Fixes found while recording the demo: replies follow the language of the customer's
+  *latest* message (an English handoff request used to get an Arabic reply); `/reset` shows
+  correctly inside Arabic text (Unicode isolates); the dashboard transcript stays scrolled to
+  the newest message while it auto-refreshes.
+- The phone + dashboard video, a real number and the VPS are owner-only:
+  `docs/MANUAL_STEPS.md` §3–6 (with a shot list for the video).
+
+**Verify**
+- `make test`, `make lint`.
+- `make demo`, then `make simulate MSG="السلام عليكم"` (welcome + reply), `MSG="/reset"`, and
+  open http://localhost:8000/demo/admin.
+
+**Learning notes**
+- *Abuse limits for a public endpoint*: a per-user quota stops one person from spamming; a
+  global budget caps the total bill even if many people come at once. Both are cheap Redis
+  counters with a TTL. See decision 0013.
+- *Data minimisation*: the demo keeps data for 24 h and lets users delete it themselves; the
+  safest personal data is the data you do not keep.
+- *Bidirectional text*: Arabic is right-to-left; neutral characters like `/` take the direction
+  of their neighbours, so `/reset` can render as `reset/`. Unicode isolates fix the display
+  without changing what the user types.
+
+**Next**: owner steps in `docs/MANUAL_STEPS.md` (connect the webhook with ngrok, real number,
+deploy, video). Optional later: n8n integration via outbound event webhooks.

@@ -131,3 +131,12 @@ async def _run_agent(agent: AgentResponder) -> str | None:
     async with get_sessionmaker()() as s:
         out = await s.scalar(select(Message).where(Message.direction == "out"))
         return out.body if out else None
+
+
+def test_detect_language() -> None:
+    from app.agent.prompts import detect_language
+
+    assert detect_language("Can I speak to a person?") == "English"
+    assert detect_language("عايز أكلم حد") == "Arabic"
+    assert detect_language("ok تمام يا باشا") == "Arabic"
+    assert detect_language("123 ؟!") is None and detect_language(None) is None

@@ -22,12 +22,16 @@
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 <div class="panel">
   <div id="chat" class="chat" hx-get="{{ base }}/partials/conversations/{{ conv.id }}/messages"
-       hx-trigger="every 4s" hx-swap="innerHTML">
+       hx-trigger="every 4s" hx-swap="innerHTML"
+       hx-on::before-swap="this.stick = this.scrollHeight - this.scrollTop - this.clientHeight < 80"
+       hx-on::after-swap="if (this.stick) this.scrollTop = this.scrollHeight">
+    {# stays pinned to the newest message unless the reader scrolled up #}
     {% include "admin/_messages.html" %}
   </div>
   {% if not readonly and conv.status != 'closed' %}
   <form class="reply" hx-post="{{ base }}/conversations/{{ conv.id }}/reply" hx-target="#chat"
-        hx-swap="innerHTML" hx-on::after-request="if(event.detail.successful) this.reset()">
+        hx-swap="innerHTML"
+        hx-on::after-request="if(event.detail.successful){this.reset(); const c=document.getElementById('chat'); c.scrollTop=c.scrollHeight}">
     <textarea name="text" dir="auto" placeholder="Reply as staff (pauses the bot)…" required></textarea>
     <button type="submit">Send</button>
   </form>

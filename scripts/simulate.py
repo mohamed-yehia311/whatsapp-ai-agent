@@ -21,6 +21,7 @@ from sqlalchemy import select
 from app.config import get_settings, secret
 from app.db.models import Message
 from app.db.session import dispose_engine, get_sessionmaker
+from app.demo import is_reset
 from app.whatsapp.parser import build_text_payload
 from app.whatsapp.signature import sign
 
@@ -85,10 +86,13 @@ async def main() -> int:
         return 1
 
     print(f"> {args.text}")
-    replies = await wait_for_reply(wa_message_id, args.timeout)
+    replies = await wait_for_reply(wa_message_id, 4 if is_reset(args.text) else args.timeout)
     await dispose_engine()
     if not replies:
-        print("(no reply: bot is silent for this conversation, or the worker is not running)")
+        if is_reset(args.text):
+            print("(demo /reset: this number's data was deleted; the confirmation is not stored)")
+        else:
+            print("(no reply: bot is silent for this conversation, or the worker is not running)")
         return 0
     for r in replies:
         print(f"< {r.body}")

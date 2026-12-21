@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.prompts import build_system_prompt
+from app.agent.prompts import build_system_prompt, detect_language
 from app.agent.tools import ToolContext, ToolRegistry
 from app.booking.service import format_price, list_services
 from app.config import Settings
@@ -72,7 +72,12 @@ class AgentResponder:
         extra = ""
         if "list_available_slots" in registry.names():
             extra = await services_context(session, ctx.business.id)
-        system = build_system_prompt(ctx.business, registry.names(), extra)
+        system = build_system_prompt(
+            ctx.business,
+            registry.names(),
+            extra,
+            customer_language=detect_language(ctx.inbound.text),
+        )
         messages = history_to_chat(ctx.history)
         specs = registry.specs() or None
         tokens = 0

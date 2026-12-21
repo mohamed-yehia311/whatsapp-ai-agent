@@ -5,7 +5,7 @@ MSG ?= السلام عليكم، بكم تنظيف الأسنان؟
 FROM ?= 201000000001
 TEST_DATABASE_URL ?= postgresql+asyncpg://agent:agent@localhost:5433/agent_test
 
-.PHONY: help install up down logs ps test test-db lint fmt migrate simulate seed-demo \
+.PHONY: help install up down logs ps test test-db lint fmt migrate simulate demo seed-demo \
         ingest create-admin check-config loadtest tunnel qr
 
 help: ## Show targets
@@ -69,3 +69,18 @@ loadtest: ## Load test webhook + worker with the offline LLM: make loadtest N=10
 	$(COMPOSE) -f docker-compose.yml -f docker-compose.loadtest.yml up -d --wait worker
 	$(PY) -m scripts.loadtest --messages $(N) --concurrency $(C) --json-out docs/loadtest-latest.json; \
 	  status=$$?; $(COMPOSE) up -d --wait worker; exit $$status
+
+demo: ## Start the stack in public-demo mode and seed the demo clinic (/demo/admin)
+	DEMO_MODE=true $(COMPOSE) up -d --build --wait
+	$(COMPOSE) exec api python -m scripts.seed_demo
+
+seed-demo: ## Seed the fictional demo clinic (business, hours, services, Arabic KB)
+	$(COMPOSE) exec api python -m scripts.seed_demo
+
+NUMBER ?=
+qr: ## wa.me link + QR code for the demo number: make qr NUMBER=2010XXXXXXXX
+	$(PY) -m scripts.qr $(NUMBER)
+
+wheelhouse: ## Pre-download wheels so `docker build` works on slow/flaky networks
+	$(PY) -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print('\n'.join(d['project']['dependencies']+d['project']['optional-dependencies']['dev']+['setuptools>=69','wheel']))" > /tmp/wa-reqs.txt
+	$(PY) -m pip download -d wheelhouse -r /tmp/wa-reqs.txt --retries 10 --timeout 120
