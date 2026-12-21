@@ -7,7 +7,7 @@ backend software engineer first, AI engineer second.
 1. Answers from my resume and project notes only, in the visitor's language and dialect.
 2. Speaks as me, and says in the first message that it is an AI.
 3. Tells me when somebody has an offer or wants to talk to me. It never accepts anything itself.
-4. Runs on a personal number: silent unless the keyword is used, and careful not to get banned.
+4. Runs on a personal number: answers every private chat as me (or only keyword chats, if set), steps out when I write, and is careful not to get banned.
 
 ## Components
 WAHA (WhatsApp connection) → FastAPI webhook + chat gate → Redis queue → ARQ worker with the agent

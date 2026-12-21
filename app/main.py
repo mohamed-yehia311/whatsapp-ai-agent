@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -39,6 +40,7 @@ def _build_gate(settings: Settings) -> ChatGate:
         load_profile().keywords,
         active_s=settings.chat_active_hours * 3600,
         guard=build_guard(settings, redis),
+        owner_ids=[re.sub(r"\D", "", settings.owner_phone)],
     )
 
 

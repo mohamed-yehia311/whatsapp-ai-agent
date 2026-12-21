@@ -1,7 +1,7 @@
 {
   "name": "Mohamed Yehia",
   "timezone": "Africa/Cairo",
-  "keywords": ["portfolio", "بورتفوليو", "بورتفليو"],
+  "keywords": [],
   "about": [
     "Backend software engineer first, AI engineer second. Computer Science student at E-JUST, graduating March 2027 (expected). Based in Cairo, Egypt.",
     "Education: B.Sc. Computer Science and Engineering, E-JUST, CGPA 3.76/4.00, full merit scholarship, ranked first in Aswan.",
@@ -17,9 +17,5 @@
     "GitHub: https://github.com/mohamed-yehia311",
     "LinkedIn: https://linkedin.com/in/mohamed-yehia",
     "Email: mohamed.yehia3652@gmail.com"
-  ],
-  "intro": {
-    "English": "👋 Hi! This is Mohamed's *AI version*, not Mohamed himself. Ask me about my projects, skills or experience. Send *stop* to end this chat.",
-    "Arabic": "👋 أهلاً! أنا *نسخة محمد بالذكاء الاصطناعي*، مش محمد نفسه. اسألني عن مشاريعي أو مهاراتي أو خبرتي. ابعت *وقف* لإنهاء المحادثة."
-  }
+  ]
 }

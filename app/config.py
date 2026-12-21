@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 10
     conversation_token_cap: int = 60_000
 
-    chat_active_hours: int = 12  # after this long without messages the keyword is needed again
+    chat_active_hours: int = 12  # chat state / mute lifetime
 
     # Digits. Shared with people who ask for it, and receives the "someone is waiting" notes.
     owner_phone: str = ""

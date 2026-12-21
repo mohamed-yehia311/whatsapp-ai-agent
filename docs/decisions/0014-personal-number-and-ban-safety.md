@@ -1,5 +1,8 @@
 # 0014 — A bot on a personal number: silence by default, and limits against bans
 
+> The "who gets an answer" part is replaced by [0015](0015-answer-everyone-as-me.md); the
+> sending limits still apply.
+
 ## Context
 The bot runs on a personal WhatsApp number to present my work. Friends and family write to the
 same number, and WAHA is unofficial, so WhatsApp can restrict or ban the number.

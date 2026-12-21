@@ -32,7 +32,7 @@ async def test_agent_reply_uses_history_and_counts_tokens(
     await handle_incoming(incoming("امتى بتفتحوا؟"), deps)
 
     system, msgs, tools = llm.calls[1]
-    assert "AI version of Mohamed Yehia" in system and "+201000000099" in system
+    assert "answer Mohamed Yehia's WhatsApp" in system and "+201000000099" in system
     assert [(m.role, m.content) for m in msgs] == [
         ("user", "السلام عليكم"),
         ("assistant", "أهلاً بك!"),

@@ -1,15 +1,16 @@
 # WhatsApp AI Agent: ask my AI version about my work
 
-Write `portfolio` to my WhatsApp and an AI version of me answers questions about my projects,
-skills and experience, in Arabic or English. If you have an offer, it tells the real me.
+An AI version of me answers my WhatsApp while I am busy: questions about my projects, skills and
+experience, in Arabic or English. If you have an offer or something urgent, it tells the real me.
 
 Built as a backend project: async Python, a fast signed webhook with a worker behind it,
 idempotent message processing, RAG on PostgreSQL + pgvector, and tests against a real database.
 
-- **It says it is an AI** in the first message, and answers only from my resume and project notes.
-- **It is silent by default.** It runs on a personal number, so messages without the keyword are
-  dropped before they are stored or sent to the AI.
-- **It steps out** when I write in the chat myself, or when the visitor writes `stop`.
+- **It writes as me** and answers only from my resume and project notes. Asked directly whether
+  it is a bot, it says the truth. Personal questions get "I'll check and get back to you".
+- **It steps out** when I write in the chat myself, or when the other person writes `stop`.
+- **It protects the number**: typing time, one message at a time, daily limits, and a pause at the
+  first warning from WhatsApp.
 
 ## Architecture
 ```
@@ -34,8 +35,8 @@ Visitor's WhatsApp  ◄──► WAHA container (linked device of my phone)
 - **Fast webhook**: verify signature, enqueue, return 200. Everything slow runs in the worker.
 - **At most once**: `messages.wa_message_id` is `UNIQUE`; the worker inserts with
   `ON CONFLICT DO NOTHING` and stops if the row already exists (tested with 5 concurrent copies).
-- **Silent by default**: a chat gate in the webhook drops everything without the keyword before
-  it is stored, queued or sent to the LLM.
+- **Chat gate**: in the webhook, before anything is stored or queued: groups, my own number,
+  muted chats and (optionally) messages without a keyword are dropped.
 - **Careful sending**: read receipt, typing time, one message at a time, daily limits, and a
   24-hour pause at the first restriction from WhatsApp. A failed send is never repeated blindly.
 - **RAG**: heading-aware chunks → `gemini-embedding-2` (768 dims, cached) → pgvector HNSW
@@ -51,7 +52,7 @@ Requirements: Docker with Compose, and `make`.
 cp .env.example .env     # add GEMINI_API_KEY and OWNER_PHONE
 make whatsapp            # start everything, then scan the QR code
 ```
-Then send `portfolio` to the number from another phone. To make it yours, edit
+Then write to the number from another phone. To make it yours, edit
 [`data/profile.json`](data/profile.json) and [`data/knowledge.md`](data/knowledge.md) and run
 `make up`. Daily use and problems: [`docs/MANUAL_STEPS.md`](docs/MANUAL_STEPS.md). Running it on a
 server: [`docs/DEPLOY.md`](docs/DEPLOY.md).

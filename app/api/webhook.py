@@ -42,7 +42,7 @@ async def receive_webhook(request: Request) -> dict[str, Any]:
 
     gate: ChatGate = request.app.state.gate
     if chat_ids := owner_replied_in(event):
-        if await gate.close_chat(chat_ids):
+        if await gate.mute(chat_ids):
             logger.info("the owner took over a chat")
         return {"status": "ignored"}
     msg = parse_webhook(event)
@@ -64,7 +64,7 @@ async def receive_webhook(request: Request) -> dict[str, Any]:
         enqueued = await queue.enqueue_incoming(msg)
     except Exception as exc:
         if msg.starts_chat:  # the retry must start the chat again
-            await gate.close_chat(ids)
+            await gate.redis.delete(*(f"chat:{i}" for i in ids))
         # Non-200 makes WAHA retry delivery later; duplicates are dropped by the worker.
         logger.exception("enqueue failed", extra={"wa_message_id": msg.wa_message_id})
         raise HTTPException(status_code=503, detail="queue unavailable") from exc

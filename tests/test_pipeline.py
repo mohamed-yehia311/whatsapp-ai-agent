@@ -94,16 +94,25 @@ async def test_worker_task_entrypoint(deps: PipelineDeps) -> None:
     assert await process_incoming_message({"deps": deps}, payload) == "replied"
 
 
-async def test_every_new_chat_says_it_is_an_ai_and_starts_fresh(
+async def test_optional_intro_opens_every_new_chat(
     deps: PipelineDeps, fake_sender: FakeWhatsAppClient, session: AsyncSession
 ) -> None:
-    deps.profile = load_profile()
-    await handle_incoming(incoming("portfolio please", starts_chat=True), deps)
+    intro = {"English": "Hi, assistant here.", "Arabic": "أهلاً، المساعد معاك."}
+    deps.profile = load_profile().model_copy(update={"intro": intro})
+    await handle_incoming(incoming("hello", starts_chat=True), deps)
     await handle_incoming(incoming("and Docker?"), deps)
-    await handle_incoming(incoming("بورتفوليو", starts_chat=True), deps)
+    await handle_incoming(incoming("ازيك", starts_chat=True), deps)
     replies = [body for _, body in fake_sender.sent]
-    assert "AI version" in replies[0]
-    assert "AI version" not in replies[1]
-    assert "بالذكاء الاصطناعي" in replies[2]
+    assert replies[0].startswith("Hi, assistant here.")
+    assert "assistant here" not in replies[1]
+    assert replies[2].startswith("أهلاً، المساعد معاك.")
     statuses = (await session.scalars(select(Conversation.status).order_by(Conversation.id))).all()
     assert statuses == ["closed", "bot"]
+
+
+async def test_default_profile_has_no_intro(
+    deps: PipelineDeps, fake_sender: FakeWhatsAppClient
+) -> None:
+    deps.profile = load_profile()
+    await handle_incoming(incoming("hello", starts_chat=True), deps)
+    assert fake_sender.sent[0][1] == "وصلتني رسالتك: hello"

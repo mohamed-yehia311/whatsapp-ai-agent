@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 Language = Literal["Arabic", "English"]
@@ -14,12 +14,12 @@ Language = Literal["Arabic", "English"]
 class Profile(BaseModel):
     name: str
     timezone: str = "Africa/Cairo"
-    # The bot stays silent in a chat until a message contains one of these.
-    keywords: list[str] = Field(min_length=1)
+    # If set, the bot stays silent in a chat until a message contains one. Empty: answer all.
+    keywords: list[str] = []
     # Always in the prompt, so the main facts never depend on a search.
     about: list[str]
-    # Sent before the first answer of a chat: says that this is an AI.
-    intro: dict[Language, str]
+    # Optional text sent before the first answer of a chat, per language.
+    intro: dict[Language, str] = {}
 
 
 def load_profile(data_dir: Path = DATA_DIR) -> Profile:

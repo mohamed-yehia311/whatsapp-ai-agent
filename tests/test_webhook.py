@@ -1,12 +1,14 @@
 import time
+from collections.abc import AsyncIterator
 
 import pytest
 from fakeredis import FakeAsyncRedis
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 
 from app.config import get_settings
 from app.queue import InMemoryJobQueue
-from app.whatsapp.guard import PAUSE_KEY
+from app.whatsapp.gate import ChatGate
+from app.whatsapp.guard import PAUSE_KEY, SendGuard
 from app.whatsapp.parser import build_text_event
 from app.whatsapp.signature import SIGNATURE_HEADER, sign
 from tests.helpers import HMAC_KEY, signed, signed_webhook
@@ -131,3 +133,35 @@ async def test_daily_limit_of_new_chats_and_pause(
     assert said == ["ok", "ok", "ok", "ignored"]
     await redis.set(PAUSE_KEY, "1")
     assert await _say(client, "more", sender="200") == "ignored"
+
+
+@pytest.fixture
+async def everyone(
+    redis: FakeAsyncRedis, guard: SendGuard, queue: InMemoryJobQueue
+) -> AsyncIterator[AsyncClient]:
+    """The default profile: no keywords, so every direct chat is answered."""
+    from app.main import create_app
+
+    gate = ChatGate(redis, [], active_s=3600, guard=guard, owner_ids=["201000000099"])
+    app = create_app(queue=queue, gate=gate)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+
+
+async def test_without_keywords_everyone_is_answered_except_the_owner(
+    everyone: AsyncClient, queue: InMemoryJobQueue
+) -> None:
+    assert await _say(everyone, "عامل ايه يا صاحبي؟", sender="2011") == "ok"
+    assert await _say(everyone, "تمام؟", sender="2011") == "ok"
+    assert [j["starts_chat"] for j in queue.jobs] == [True, False]
+    assert await _say(everyone, "note to self", sender="201000000099") == "ignored"
+
+
+async def test_owner_reply_keeps_the_bot_out_even_of_quiet_chats(
+    everyone: AsyncClient, queue: InMemoryJobQueue
+) -> None:
+    await _say(everyone, "hi", sender="999", fromMe=True, source="app", to="2012@c.us")
+    assert await _say(everyone, "hi Mohamed", sender="2012") == "ignored"
+    assert await _say(everyone, "وقف", sender="2013") == "ignored"
+    assert await _say(everyone, "still there?", sender="2013") == "ignored"
+    assert queue.jobs == []

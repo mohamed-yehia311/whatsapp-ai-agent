@@ -71,7 +71,7 @@ class PipelineDeps:
     counter: Counter | None = None  # Redis counters; None disables rate limiting
     rate_limit_per_minute: int = 10
     conversation_token_cap: int = 60_000
-    profile: Profile | None = None  # its intro opens every new chat
+    profile: Profile | None = None  # its optional intro opens every new chat
     owner_phone: str = ""  # who `notify_owner` writes to
 
 
@@ -123,9 +123,11 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
             await session.commit()
             return "silent"
 
-        if deps.profile and len(history) == 1:  # first message: say that this is an AI
-            intro = deps.profile.intro[detect_language(msg.text) or "English"]
-            reply = f"{intro}\n\n{reply}"
+        intros = deps.profile.intro if deps.profile else {}
+        if intros and len(history) == 1:  # first message of a chat
+            lang = detect_language(msg.text) or "English"
+            if intro := intros.get(lang) or next(iter(intros.values())):
+                reply = f"{intro}\n\n{reply}"
         received = msg.received_at or started
         latency_ms = max(0, int((time.time() - received) * 1000))
         out = await convs.add_outbound(session, locked.id, reply, latency_ms=latency_ms)

@@ -279,3 +279,19 @@ worker from the local venv against the Docker Postgres/Redis (same code, same se
 - *Circuit breaker*: after a restriction, continuing to send makes things worse. One error opens the
   breaker for a day. See decision 0014.
 - *Deleting code is a feature*: one user does not need multi-tenancy.
+
+## Phase 8b — Reply to everyone, as me ✅ (2026-12-21)
+**Done**
+- The bot answers every private chat in the first person and does not introduce itself; it says
+  it is an AI only when asked directly. Keywords are optional now (decision 0015).
+- Personal questions get "I'll check and get back to you", never an invented answer.
+- My own reply, or `stop`, mutes a chat for 12 hours; my own number is never answered.
+
+**Verify**
+- `make test`, `make lint`; write to the number from another phone: a greeting, "are you a bot?",
+  a question about a project.
+
+**Learning notes**
+- *Product rules belong in code when they must hold*: who gets an answer is decided by the gate,
+  not by the prompt. The prompt only decides how to answer.
+- *Mute with a TTL*: a `muted:<id>` key that expires is a reversible, self-cleaning switch.
