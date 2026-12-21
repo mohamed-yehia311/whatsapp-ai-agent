@@ -20,7 +20,7 @@ One small team, mostly on a laptop or phone; this is a backend portfolio project
   fine for a handful of staff. Message bubbles use `dir="auto"`/`unicode-bidi: plaintext` so
   Arabic and English render correctly side by side.
 - A staff reply is stored with `sender=human`, sent on WhatsApp, and flips the conversation to
-  `human` so the bot does not talk over the staff member. Customers created by the simulator
+  `human` so the bot does not talk over the staff member. Customers created by the load test
   are flagged `simulated` and never receive real WhatsApp messages.
 - KB upload (file or URL) through the same ingestion code as the CLI.
 

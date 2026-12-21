@@ -1,116 +1,132 @@
-"""Parse WhatsApp Cloud API webhook payloads into flat `IncomingMessage`s.
+"""Parse WAHA webhook events into flat `IncomingMessage`s.
 
-Payload shape: entry[].changes[].value.{metadata, contacts[], messages[], statuses[]}.
-Only `messages` matter here; delivery `statuses` are ignored.
+Event shape: {"event": "message", "session": "default", "payload": {id, from, fromMe, body, ...}}.
+Only direct messages from customers matter: groups, statuses, channels, our own messages and
+system notifications are ignored.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import BaseModel
 
-# The local simulator sends entry.id == SIMULATOR_ENTRY_ID; replies to it are never sent
-# to Meta (see docs/decisions/0003-idempotency-and-webhook.md).
-SIMULATOR_ENTRY_ID = "SIMULATOR"
+_PHONE_SUFFIXES = {"c.us", "s.whatsapp.net"}
 
 
 class IncomingMessage(BaseModel):
     wa_message_id: str
-    from_wa_id: str
-    phone_number_id: str
+    from_wa_id: str  # phone digits, or "<id>@lid" when WhatsApp hides the number
+    session: str
     msg_type: str
     text: str | None = None
     profile_name: str | None = None
     timestamp: int = 0
+    # Load-test traffic: stored and answered, but the reply never reaches WhatsApp.
     simulated: bool = False
     # Wall-clock time the webhook received it (set by the API): latency includes queue wait.
     received_at: float | None = None
 
 
-def _text_of(msg: dict[str, Any]) -> str | None:
-    kind = msg.get("type")
-    if kind == "text":
-        body = (msg.get("text") or {}).get("body")
-        return str(body) if body is not None else None
-    if kind == "button":
-        return str((msg.get("button") or {}).get("text") or "") or None
-    if kind == "interactive":
-        inter = msg.get("interactive") or {}
-        reply = inter.get("button_reply") or inter.get("list_reply") or {}
-        return str(reply.get("title") or "") or None
+def normalize_sender(chat_id: str) -> str | None:
+    """Stable customer id, or None for chats the bot must not answer (groups, status, ...)."""
+    user, _, suffix = chat_id.partition("@")
+    user = user.split(":")[0]  # drop the device part: 2010...:12@s.whatsapp.net
+    if not user.isdigit():
+        return None
+    if suffix in _PHONE_SUFFIXES:
+        return user
+    if suffix == "lid":
+        return f"{user}@lid"
     return None
 
 
-def parse_webhook(payload: dict[str, Any]) -> list[IncomingMessage]:
-    out: list[IncomingMessage] = []
-    if payload.get("object") != "whatsapp_business_account":
-        return out
-    for entry in payload.get("entry") or []:
-        simulated = entry.get("id") == SIMULATOR_ENTRY_ID
-        for change in entry.get("changes") or []:
-            value = change.get("value") or {}
-            phone_number_id = str((value.get("metadata") or {}).get("phone_number_id") or "")
-            names = {
-                c.get("wa_id"): (c.get("profile") or {}).get("name")
-                for c in value.get("contacts") or []
-            }
-            for msg in value.get("messages") or []:
-                if "id" not in msg or "from" not in msg:
-                    continue
-                out.append(
-                    IncomingMessage(
-                        wa_message_id=str(msg["id"]),
-                        from_wa_id=str(msg["from"]),
-                        phone_number_id=phone_number_id,
-                        msg_type=str(msg.get("type") or "unknown"),
-                        text=_text_of(msg),
-                        profile_name=names.get(msg["from"]),
-                        timestamp=int(msg.get("timestamp") or 0),
-                        simulated=simulated,
-                    )
-                )
-    return out
+def to_chat_id(wa_id: str) -> str:
+    """Inverse of `normalize_sender`; also accepts a hand-typed number such as "+20 100 ..."."""
+    if "@" in wa_id:
+        return wa_id
+    return re.sub(r"\D", "", wa_id) + "@c.us"
 
 
-def build_text_payload(
+def display_id(wa_id: str) -> str:
+    """For people: "+2010..." or a note that WhatsApp hides this customer's number."""
+    return "hidden number" if wa_id.endswith("@lid") else f"+{wa_id}"
+
+
+def _content(payload: dict[str, Any]) -> tuple[str, str | None] | None:
+    """(type, text); text is None for content the bot cannot read. None = nothing to answer."""
+    if payload.get("hasMedia"):
+        return "media", None
+    if payload.get("location"):
+        return "location", None
+    if payload.get("vCards"):
+        return "contact", None
+    body = payload.get("body")
+    if isinstance(body, str) and body.strip():
+        return "text", body
+    return None  # system notification
+
+
+def _profile_name(payload: dict[str, Any]) -> str | None:
+    """The sender's public name sits in engine-specific raw data."""
+    data = payload.get("_data")
+    if not isinstance(data, dict):
+        return None
+    info = data.get("Info")
+    name = (
+        (info.get("PushName") if isinstance(info, dict) else None)
+        or data.get("pushName")
+        or data.get("notifyName")
+    )
+    return str(name)[:200] if name else None
+
+
+def parse_webhook(event: dict[str, Any]) -> IncomingMessage | None:
+    payload = event.get("payload")
+    if event.get("event") != "message" or not isinstance(payload, dict) or payload.get("fromMe"):
+        return None
+    sender = normalize_sender(str(payload.get("from") or ""))
+    content = _content(payload)
+    if not payload.get("id") or sender is None or content is None:
+        return None
+    msg_type, text = content
+    return IncomingMessage(
+        wa_message_id=str(payload["id"]),
+        from_wa_id=sender,
+        session=str(event.get("session") or "default"),
+        msg_type=msg_type,
+        text=text,
+        profile_name=_profile_name(payload),
+        timestamp=int(payload.get("timestamp") or 0),
+        simulated=event.get("simulated") is True,
+    )
+
+
+def build_text_event(
     *,
     wa_message_id: str,
     from_wa_id: str,
     text: str,
-    phone_number_id: str,
+    session: str = "default",
     profile_name: str = "Test Customer",
     timestamp: int = 0,
-    entry_id: str = SIMULATOR_ENTRY_ID,
+    simulated: bool = False,
 ) -> dict[str, Any]:
-    """Build a Meta-shaped webhook payload (used by the simulator, tests and load test)."""
-    return {
-        "object": "whatsapp_business_account",
-        "entry": [
-            {
-                "id": entry_id,
-                "changes": [
-                    {
-                        "field": "messages",
-                        "value": {
-                            "messaging_product": "whatsapp",
-                            "metadata": {
-                                "display_phone_number": "0000",
-                                "phone_number_id": phone_number_id,
-                            },
-                            "contacts": [{"profile": {"name": profile_name}, "wa_id": from_wa_id}],
-                            "messages": [
-                                {
-                                    "from": from_wa_id,
-                                    "id": wa_message_id,
-                                    "timestamp": str(timestamp),
-                                    "type": "text",
-                                    "text": {"body": text},
-                                }
-                            ],
-                        },
-                    }
-                ],
-            }
-        ],
+    """Build a WAHA-shaped event (used by the tests and the load test)."""
+    event: dict[str, Any] = {
+        "event": "message",
+        "session": session,
+        "payload": {
+            "id": wa_message_id,
+            "timestamp": timestamp,
+            "from": to_chat_id(from_wa_id),
+            "fromMe": False,
+            "body": text,
+            "hasMedia": False,
+            "_data": {"Info": {"PushName": profile_name}},
+        },
     }
+    if simulated:
+        event["simulated"] = True
+    return event

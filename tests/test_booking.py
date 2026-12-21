@@ -19,7 +19,7 @@ from app.llm.base import LLMResponse, ToolCall
 from app.llm.fake import ScriptedLLM
 from app.pipeline import PipelineDeps, handle_incoming
 from app.whatsapp.client import FakeWhatsAppClient
-from tests.helpers import PHONE_NUMBER_ID, incoming
+from tests.helpers import WAHA_SESSION, incoming
 
 CAIRO = ZoneInfo("Africa/Cairo")
 
@@ -43,7 +43,7 @@ async def _setup(
     session: AsyncSession, owner: str | None = None
 ) -> tuple[Business, Customer, Service, Service]:
     settings: dict[str, Any] = {"owner_wa_id": owner} if owner else {}
-    biz = Business(name="عيادة الابتسامة", wa_phone_number_id=PHONE_NUMBER_ID, settings=settings)
+    biz = Business(name="عيادة الابتسامة", wa_session=WAHA_SESSION, settings=settings)
     session.add(biz)
     await session.flush()
     cust = Customer(business_id=biz.id, wa_id="201000000001", name="Test")

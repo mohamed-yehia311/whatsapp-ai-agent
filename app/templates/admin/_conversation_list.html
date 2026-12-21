@@ -4,8 +4,8 @@
   <tbody>
   {% for c in conversations %}
     <tr class="row" onclick="location.href='{{ base }}/conversations/{{ c.id }}'">
-      <td><b>{{ c.customer_name or "Unknown" }}</b><br><span class="muted"><bdi dir="ltr">{{ c.customer_wa_id | mask(readonly) }}</bdi></span>
-        {% if c.simulated %} <span class="badge sim">simulator</span>{% endif %}</td>
+      <td><b>{{ c.customer_name or "Unknown" }}</b><br><span class="muted"><bdi dir="ltr">{{ c.customer_wa_id | contact }}</bdi></span>
+        {% if c.simulated %} <span class="badge sim">load test</span>{% endif %}</td>
       <td><div class="preview" dir="auto">{{ c.last_message or "" }}</div>
         {% if c.status == 'human' and c.handoff_reason %}<div class="muted" dir="auto">↪ {{ c.handoff_reason }}</div>{% endif %}</td>
       <td><span class="badge {{ c.status }}">{{ c.status }}</span></td>
@@ -15,5 +15,5 @@
   </tbody>
 </table>
 {% else %}
-<p class="muted">No conversations yet. Try <code>make simulate MSG="السلام عليكم"</code>.</p>
+<p class="muted">No conversations yet. Send a WhatsApp message to the linked number.</p>
 {% endif %}

@@ -40,13 +40,10 @@ async def dashboard_admin(request: Request) -> CurrentAdmin:
 DashAdmin = Depends(dashboard_admin)
 
 
-async def page_context(
-    session: AsyncSession, business_id: int, *, base: str = BASE, readonly: bool = False
-) -> dict[str, Any]:
+async def page_context(session: AsyncSession, business_id: int) -> dict[str, Any]:
     business = await session.get(Business, business_id)
     return {
-        "base": base,
-        "readonly": readonly,
+        "base": BASE,
         "business_name": business.name if business else None,
         "tz": business.timezone if business else "Africa/Cairo",
     }
@@ -139,15 +136,12 @@ async def _messages_partial(
     business_id: int,
     conversation_id: int,
     flash_error: str | None = None,
-    *,
-    base: str = BASE,
-    readonly: bool = False,
 ) -> Response:
     try:
         await admin.get_conversation(session, business_id, conversation_id)
     except admin.NotFound as exc:
         raise HTTPException(404, "conversation not found") from exc
-    ctx = await page_context(session, business_id, base=base, readonly=readonly)
+    ctx = await page_context(session, business_id)
     ctx.update(messages=await admin.transcript(session, conversation_id), flash_error=flash_error)
     return templates.TemplateResponse(request, "admin/_messages.html", ctx)
 

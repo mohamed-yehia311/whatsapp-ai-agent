@@ -1,4 +1,4 @@
-"""Jinja2 setup shared by the admin dashboard and the public demo view."""
+"""Jinja2 setup for the admin dashboard."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi.templating import Jinja2Templates
+
+from app.whatsapp.parser import display_id
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
@@ -20,12 +22,5 @@ def localtime(value: datetime | None, tz: str = "Africa/Cairo", fmt: str = "%d %
     return value.astimezone(ZoneInfo(tz)).strftime(fmt)
 
 
-def mask(wa_id: str, hide: bool = False) -> str:
-    """Phone numbers in the public demo view show only the last 3 digits."""
-    if not hide:
-        return f"+{wa_id}"
-    return "•••••" + wa_id[-3:]
-
-
 templates.env.filters["localtime"] = localtime
-templates.env.filters["mask"] = mask
+templates.env.filters["contact"] = display_id

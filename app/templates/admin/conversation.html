@@ -5,19 +5,17 @@
   <div>
     <a href="{{ base }}" class="muted">← Inbox</a>
     <h1 style="margin-top:6px">{{ conv.customer_name or "Unknown" }}
-      <span class="muted" style="font-size:14px; font-weight:400"><bdi dir="ltr">{{ conv.customer_wa_id | mask(readonly) }}</bdi></span></h1>
+      <span class="muted" style="font-size:14px; font-weight:400"><bdi dir="ltr">{{ conv.customer_wa_id | contact }}</bdi></span></h1>
     <span class="badge {{ conv.status }}">{{ conv.status }}</span>
-    {% if conv.simulated %}<span class="badge sim">simulator</span>{% endif %}
+    {% if conv.simulated %}<span class="badge sim">load test</span>{% endif %}
     {% if conv.handoff_reason %}<span class="muted" dir="auto">· {{ conv.handoff_reason }}</span>{% endif %}
     <span class="muted">· {{ conv.tokens_used }} tokens</span>
   </div>
-  {% if not readonly %}
   <form class="actions" method="post" action="{{ base }}/conversations/{{ conv.id }}/status">
     {% if conv.status == 'bot' %}<button class="ghost" name="status" value="human">Take over</button>{% endif %}
     {% if conv.status == 'human' %}<button class="ghost" name="status" value="bot">Return to bot</button>{% endif %}
     {% if conv.status != 'closed' %}<button class="danger" name="status" value="closed">Close</button>{% endif %}
   </form>
-  {% endif %}
 </div>
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 <div class="panel">
@@ -28,7 +26,7 @@
     {# stays pinned to the newest message unless the reader scrolled up #}
     {% include "admin/_messages.html" %}
   </div>
-  {% if not readonly and conv.status != 'closed' %}
+  {% if conv.status != 'closed' %}
   <form class="reply" hx-post="{{ base }}/conversations/{{ conv.id }}/reply" hx-target="#chat"
         hx-swap="innerHTML"
         hx-on::after-request="if(event.detail.successful){this.reset(); const c=document.getElementById('chat'); c.scrollTop=c.scrollHeight}">

@@ -19,10 +19,9 @@ os.environ.setdefault(
 )
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
 os.environ["LLM_PROVIDER"] = "fake"
-os.environ["WHATSAPP_APP_SECRET"] = "test-app-secret"
-os.environ["WHATSAPP_VERIFY_TOKEN"] = "test-verify-token"
-os.environ["WHATSAPP_ACCESS_TOKEN"] = "test-access-token"
-os.environ["WHATSAPP_PHONE_NUMBER_ID"] = "100200300"
+os.environ["WAHA_API_KEY"] = "test-waha-key"
+os.environ["WAHA_HMAC_KEY"] = "test-hmac-key"
+os.environ["WAHA_SESSION"] = "test-session"
 os.environ["JWT_SECRET"] = "test-jwt-secret-with-enough-length-0123456789"
 os.environ["LOG_JSON"] = "false"
 
@@ -116,6 +115,6 @@ def deps(fake_sender: FakeWhatsAppClient, sim_sender: FakeWhatsAppClient) -> Pip
     return PipelineDeps(
         sessionmaker=get_sessionmaker(),
         sender=fake_sender,
-        simulator_sender=sim_sender,
+        offline_sender=sim_sender,
         responder=EchoResponder(),
     )

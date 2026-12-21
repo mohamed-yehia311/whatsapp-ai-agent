@@ -1,17 +1,20 @@
-"""Meta webhook signature: X-Hub-Signature-256 = "sha256=" + HMAC_SHA256(app_secret, raw_body)."""
+"""WAHA webhook signature: X-Webhook-Hmac = hex HMAC_SHA512(hmac_key, raw_body)."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
 
-
-def sign(body: bytes, app_secret: str) -> str:
-    return "sha256=" + hmac.new(app_secret.encode(), body, hashlib.sha256).hexdigest()
+SIGNATURE_HEADER = "X-Webhook-Hmac"
 
 
-def verify_signature(body: bytes, header: str | None, app_secret: str) -> bool:
-    if not header or not header.startswith("sha256="):
+def sign(body: bytes, hmac_key: str) -> str:
+    return hmac.new(hmac_key.encode(), body, hashlib.sha512).hexdigest()
+
+
+def verify_signature(body: bytes, header: str | None, hmac_key: str) -> bool:
+    if not header:
         return False
-    # Constant-time comparison: no timing side channel on the secret.
-    return hmac.compare_digest(sign(body, app_secret), header)
+    # Constant-time comparison: no timing side channel on the key. Bytes, because
+    # compare_digest raises on non-ASCII strings and the header is attacker-controlled.
+    return hmac.compare_digest(sign(body, hmac_key).encode(), header.strip().lower().encode())

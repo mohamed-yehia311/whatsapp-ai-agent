@@ -1,6 +1,6 @@
 """Ingest knowledge-base documents (PDF, DOCX, TXT/MD, HTML files, or URLs).
 
-make ingest SRC="data/demo/clinic_kb.md"            (inside the api container)
+make ingest SRC="data/knowledge.md"            (inside the api container)
 python -m scripts.ingest --business-id 1 file.pdf https://example.com/faq
 """
 
@@ -36,7 +36,7 @@ async def main() -> int:
         else:
             business = await session.scalar(select(Business).order_by(Business.id).limit(1))
         if business is None:
-            print("No business found: run `make seed-demo` or send a message first.")
+            print("No business found: run `make setup-business` or send a message first.")
             return 1
         for src in args.sources:
             if src.startswith(("http://", "https://")):

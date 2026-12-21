@@ -4,8 +4,8 @@
 
 Measures (1) the webhook: requests/s and latency percentiles, and (2) the whole pipeline:
 jobs/min until every message has a stored reply, plus reply latency percentiles (receipt ->
-reply stored, includes queue wait). Uses simulator payloads (replies are never sent to
-WhatsApp) and unique sender numbers (per-customer rate limits do not interfere). Run the
+reply stored, includes queue wait). Messages are marked `simulated` (replies are never
+sent to WhatsApp) and unique sender numbers (per-customer rate limits do not interfere). Run the
 worker with LLM_PROVIDER=fake (docker-compose.loadtest.yml) to measure *our* system, not
 the LLM provider's latency or free-tier quota.
 """
@@ -15,10 +15,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import secrets
 import statistics
 import sys
 import time
-import uuid
 from typing import Any
 
 import httpx
@@ -27,8 +27,8 @@ from sqlalchemy import delete, func, select
 from app.config import get_settings, secret
 from app.db.models import Customer, Message
 from app.db.session import dispose_engine, get_sessionmaker
-from app.whatsapp.parser import build_text_payload
-from app.whatsapp.signature import sign
+from app.whatsapp.parser import build_text_event
+from app.whatsapp.signature import SIGNATURE_HEADER, sign
 
 QUESTIONS = [
     "بكم تنظيف الأسنان؟",
@@ -49,25 +49,26 @@ def pct(values: list[float], p: float) -> float:
 
 async def fire(args: argparse.Namespace, run_id: str) -> dict[str, Any]:
     settings = get_settings()
-    app_secret = secret(settings.whatsapp_app_secret)
+    hmac_key = secret(settings.waha_hmac_key)
     sem = asyncio.Semaphore(args.concurrency)
     latencies: list[float] = []
     errors = 0
 
     async def one(i: int, http: httpx.AsyncClient) -> None:
         nonlocal errors
-        payload = build_text_payload(
-            wa_message_id=f"wamid.LOAD.{run_id}.{i}",
+        payload = build_text_event(
+            wa_message_id=f"LOAD.{run_id}.{i}",
             from_wa_id=f"999{run_id[:4]}{i:06d}",
             text=QUESTIONS[i % len(QUESTIONS)],
-            phone_number_id=settings.whatsapp_phone_number_id or "SIMULATOR",
+            session=settings.waha_session,
             profile_name="load test",
             timestamp=int(time.time()),
+            simulated=True,
         )
         body = json.dumps(payload, ensure_ascii=False).encode()
         headers = {"Content-Type": "application/json"}
-        if app_secret:
-            headers["X-Hub-Signature-256"] = sign(body, app_secret)
+        if hmac_key:
+            headers[SIGNATURE_HEADER] = sign(body, hmac_key)
         async with sem:
             t = time.perf_counter()
             try:
@@ -100,7 +101,7 @@ async def fire(args: argparse.Namespace, run_id: str) -> dict[str, Any]:
 
 async def wait_for_replies(args: argparse.Namespace, run_id: str) -> dict[str, Any]:
     sm = get_sessionmaker()
-    prefix = f"wamid.LOAD.{run_id}.%"
+    prefix = f"LOAD.{run_id}.%"
     deadline = time.monotonic() + args.wait_timeout
     inbound_convs = select(Message.conversation_id).where(Message.wa_message_id.like(prefix))
     replies_q = select(Message).where(
@@ -149,7 +150,7 @@ async def main() -> int:
     parser.add_argument("--json-out")
     args = parser.parse_args()
 
-    run_id = uuid.uuid4().hex[:8]
+    run_id = f"{secrets.randbelow(10**8):08d}"  # digits: it is part of the fake phone numbers
     print(f"run {run_id}: {args.messages} messages, concurrency {args.concurrency}")
     webhook = await fire(args, run_id)
     print("webhook:", json.dumps(webhook))

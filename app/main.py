@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.api import admin_api, dashboard, demo, health, metrics, webhook
+from app.api import admin_api, dashboard, health, metrics, webhook
 from app.api.templating import STATIC_DIR
 from app.config import get_settings, missing_config_warnings
 from app.db.session import dispose_engine
@@ -51,7 +51,6 @@ def create_app(
     app.include_router(admin_api.router)
     app.include_router(dashboard.router)
     app.include_router(metrics.router)
-    app.include_router(demo.router)  # 404 unless DEMO_MODE=true
     app.middleware("http")(request_logging)
 
     @app.exception_handler(dashboard.LoginRequired)

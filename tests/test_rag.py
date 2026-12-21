@@ -18,9 +18,9 @@ from app.rag.chunking import chunk_text
 from app.rag.ingest import ingest_text
 from app.rag.loaders import UnsupportedDocument, load_bytes, load_docx, load_pdf, load_url
 from app.rag.search import search_kb
-from tests.helpers import PHONE_NUMBER_ID, incoming
+from tests.helpers import WAHA_SESSION, incoming
 
-KB = Path(__file__).resolve().parents[1] / "data" / "demo" / "clinic_kb.md"
+KB = Path(__file__).resolve().parents[1] / "data" / "knowledge.md"
 
 
 def test_chunking_respects_size_and_overlaps() -> None:
@@ -100,9 +100,9 @@ async def test_url_loader_strips_html_noise() -> None:
 
 
 async def _business(
-    session: AsyncSession, name: str = "عيادة", pnid: str = PHONE_NUMBER_ID
+    session: AsyncSession, name: str = "عيادة", wa_session: str = WAHA_SESSION
 ) -> Business:
-    b = Business(name=name, wa_phone_number_id=pnid, settings={})
+    b = Business(name=name, wa_session=wa_session, settings={})
     session.add(b)
     await session.flush()
     return b

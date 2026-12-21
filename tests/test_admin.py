@@ -24,8 +24,8 @@ PASSWORD = "correct horse battery"
 
 
 async def _world(session: AsyncSession) -> dict[str, int]:
-    a = Business(name="عيادة الابتسامة", wa_phone_number_id="A", settings={})
-    b = Business(name="Other", wa_phone_number_id="B", settings={})
+    a = Business(name="عيادة الابتسامة", wa_session="A", settings={})
+    b = Business(name="Other", wa_session="B", settings={})
     session.add_all([a, b])
     await session.flush()
     session.add(
@@ -135,7 +135,7 @@ async def test_status_changes(client: AsyncClient, session: AsyncSession) -> Non
     assert (await client.post(url, json={"status": "nope"}, headers=h)).status_code == 422
 
 
-async def test_manual_reply_sends_pauses_bot_and_respects_simulator(
+async def test_manual_reply_sends_pauses_bot_and_never_messages_test_customers(
     client: AsyncClient, session: AsyncSession, fake_sender: FakeWhatsAppClient
 ) -> None:
     ids = await _world(session)
@@ -153,7 +153,7 @@ async def test_manual_reply_sends_pauses_bot_and_respects_simulator(
         f"/admin/api/conversations/{ids['sim']}/reply", json={"text": "hi"}, headers=h
     )
     assert resp.json()["delivery_status"] == "simulated"
-    assert len(fake_sender.sent) == 1  # simulator customers never get real messages
+    assert len(fake_sender.sent) == 1  # load-test customers never get real messages
     conv = await session.scalar(
         select(Conversation)
         .where(Conversation.id == ids["sim"])
@@ -209,7 +209,7 @@ async def test_dashboard_login_flow_and_pages(client: AsyncClient, session: Asyn
 
 
 async def test_create_admin_script(session: AsyncSession) -> None:
-    session.add(Business(name="B", wa_phone_number_id="x", settings={}))
+    session.add(Business(name="B", wa_session="x", settings={}))
     await session.commit()
     assert "created" in await create_admin("Boss@X.test", "long-password-1", None)
     assert "updated" in await create_admin("boss@x.test", "long-password-2", None)

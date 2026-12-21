@@ -18,9 +18,7 @@ def counter() -> RedisCounter:
 async def test_redis_counter_windows() -> None:
     c = counter()
     assert [await c.hit("k", 60) for _ in range(3)] == [1, 2, 3]
-    assert await c.get("k", 60) == 3
     assert await c.hit("k", 60, amount=10) == 13
-    assert await c.get("other", 60) == 0
 
 
 async def test_rate_limit_warns_once_then_drops(

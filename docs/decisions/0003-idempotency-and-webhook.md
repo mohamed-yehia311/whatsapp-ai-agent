@@ -1,7 +1,7 @@
 # 0003 — Idempotency: each WhatsApp message is processed at most once
 
 ## Context
-Meta delivers webhooks *at least once*: the same message can arrive twice (retries, network
+The WhatsApp gateway delivers webhooks *at least once*: the same message can arrive twice (retries, network
 blips). Replying twice looks broken and doubles LLM cost.
 
 ## Decision
@@ -24,11 +24,11 @@ Other choices made here:
 - Only one open conversation per customer: a partial unique index
   `ON conversations(customer_id) WHERE status <> 'closed'`; the customer upsert row-locks the
   customer so concurrent first messages do not create two conversations.
-- Signature: `X-Hub-Signature-256` HMAC of the raw body with the app secret, compared in
+- Signature: `X-Webhook-Hmac` (HMAC-SHA512 of the raw body with a shared key), compared in
   constant time. Without a secret the webhook is open in `dev` only (warning logged) and
   refused in `prod`.
-- Simulator: payloads with `entry.id == "SIMULATOR"` (still signed) are answered through a fake
-  sender, so local testing never messages a real phone even when real tokens are configured.
+- Load-test events carry `"simulated": true` (still signed) and are answered through a fake
+  sender, so a load test never messages a real phone.
 
 ## Trade-offs
 - At-most-once can lose a reply if the worker dies mid-job; logs and the admin view show an

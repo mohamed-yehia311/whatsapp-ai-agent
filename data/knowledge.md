@@ -1,5 +1,5 @@
 # عيادة الابتسامة لطب الأسنان — معلومات عامة
-عيادة الابتسامة عيادة أسنان خيالية (بيانات تجريبية للعرض فقط).
+عيادة الابتسامة عيادة متخصصة في طب وتجميل الأسنان.
 العنوان: 12 شارع النصر، مدينة نصر، القاهرة — الدور الثالث، فوق صيدلية الشفاء.
 رقم الاستقبال للطوارئ: يتم التواصل عبر واتساب فقط.
 
@@ -34,5 +34,5 @@
 ماذا أفعل في حالة ألم شديد؟ احجز كشف طوارئ في أقرب موعد متاح، ويمكن تناول مسكن خفيف حتى الموعد.
 
 # Clinic info in English
-Smile Dental Clinic (fictional demo data). Open Saturday to Thursday, 10 AM to 8 PM; closed on Friday.
+Smile Dental Clinic. Open Saturday to Thursday, 10 AM to 8 PM; closed on Friday.
 Check-up 200 EGP, scaling and cleaning 400 EGP, laser whitening 2500 EGP, root canal 1500 EGP per tooth.

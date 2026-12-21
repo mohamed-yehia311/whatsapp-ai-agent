@@ -11,6 +11,7 @@ import sys
 import httpx
 
 from app.config import Settings, get_settings, missing_config_warnings, secret
+from app.whatsapp.client import error_message
 
 
 def _err(resp: httpx.Response) -> str:
@@ -25,26 +26,22 @@ def _err(resp: httpx.Response) -> str:
 
 
 async def check_whatsapp(settings: Settings, http: httpx.AsyncClient) -> tuple[bool, str]:
-    token = secret(settings.whatsapp_access_token)
-    if not token or not settings.whatsapp_phone_number_id:
-        return False, "WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID not set"
-    url = (
-        f"{settings.whatsapp_api_base}/{settings.whatsapp_api_version}/"
-        f"{settings.whatsapp_phone_number_id}"
-    )
+    key = secret(settings.waha_api_key)
+    if not key:
+        return False, "WAHA_API_KEY not set (run `make whatsapp`)"
     resp = await http.get(
-        url,
-        params={"fields": "display_phone_number,verified_name,quality_rating"},
-        headers={"Authorization": f"Bearer {token}"},
+        f"{settings.waha_url.rstrip('/')}/api/sessions/{settings.waha_session}",
+        headers={"X-Api-Key": key},
     )
+    if resp.status_code == 404:
+        return False, "no WhatsApp number linked yet (run `make whatsapp`)"
     if resp.status_code != 200:
-        return False, f"HTTP {resp.status_code}: {_err(resp)}"
+        return False, f"HTTP {resp.status_code}: {error_message(resp)}"
     data = resp.json()
-    number = str(data.get("display_phone_number", ""))
-    return (
-        True,
-        f"phone number id ok (number ending ...{number[-3:]}, name={data.get('verified_name')!r})",
-    )
+    if data.get("status") != "WORKING":
+        return False, f"session status is {data.get('status')} (run `make whatsapp`)"
+    number = str((data.get("me") or {}).get("id", "")).split("@")[0]
+    return True, f"connected (number ending ...{number[-3:]})"
 
 
 async def check_gemini(settings: Settings, http: httpx.AsyncClient) -> tuple[bool, str]:

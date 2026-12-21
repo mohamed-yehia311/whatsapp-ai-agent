@@ -44,7 +44,8 @@ class Business(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
-    wa_phone_number_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # WAHA session (= linked WhatsApp number) this business answers on.
+    wa_session: Mapped[str | None] = mapped_column(String(64), unique=True)
     timezone: Mapped[str] = mapped_column(String(64), default="Africa/Cairo")
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = _now_col()
@@ -58,7 +59,7 @@ class Customer(Base):
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
     wa_id: Mapped[str] = mapped_column(String(32))
     name: Mapped[str | None] = mapped_column(String(200))
-    # Created by the local simulator: never send real WhatsApp messages to this number.
+    # Created by the load test: never send real WhatsApp messages to this number.
     simulated: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = _now_col()
 

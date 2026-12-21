@@ -1,4 +1,4 @@
-# Production on a single VPS: Caddy (HTTPS) -> api; worker; postgres; redis.
+# Production on a single VPS: Caddy (HTTPS) -> api; worker; waha (WhatsApp); postgres; redis.
 # Usage: docker compose -f docker-compose.prod.yml up -d --build   (see docs/DEPLOY.md)
 x-app: &app
   build: .
@@ -7,6 +7,7 @@ x-app: &app
     APP_ENV: prod
     DATABASE_URL: postgresql+asyncpg://agent:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/agent
     REDIS_URL: redis://redis:6379/0
+    WAHA_URL: http://waha:3000
   depends_on:
     postgres:
       condition: service_healthy
@@ -51,6 +52,37 @@ services:
       api:
         condition: service_healthy
 
+  # WhatsApp connection. Only the containers can reach it (no published port).
+  waha:
+    image: devlikeapro/waha:gows-2026.11.1
+    environment:
+      WAHA_API_KEY: ${WAHA_API_KEY:?set WAHA_API_KEY in .env}
+      WHATSAPP_API_KEY_EXCLUDE_PATH: ping
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WHATSAPP_HOOK_URL: http://api:8000/webhook
+      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_KEY:?set WAHA_HMAC_KEY in .env}
+      WHATSAPP_HOOK_RETRIES_POLICY: exponential
+      WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: 2
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: 6
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"   # reconnect after a reboot without a new QR
+      WAHA_SESSION_CONFIG_IGNORE_STATUS: "true"
+      WAHA_SESSION_CONFIG_IGNORE_GROUPS: "true"
+      WAHA_SESSION_CONFIG_IGNORE_CHANNELS: "true"
+      WAHA_SESSION_CONFIG_IGNORE_BROADCAST: "true"
+      WAHA_DASHBOARD_ENABLED: "false"
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WAHA_PRINT_QR: "false"
+    volumes:
+      - waha_sessions:/app/.sessions   # the WhatsApp login: treat it like a password
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
@@ -79,5 +111,6 @@ services:
 volumes:
   pgdata:
   redisdata:
+  waha_sessions:
   caddy_data:
   caddy_config:

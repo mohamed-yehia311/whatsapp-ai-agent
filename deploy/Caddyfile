@@ -3,7 +3,11 @@
 {$DOMAIN} {
 	encode zstd gzip
 
-	# Meta needs only /webhook; the dashboard is under /admin (and /demo/admin in demo mode).
+	# Only WAHA calls /webhook, over the private Docker network: never from the internet.
+	@webhook path /webhook /webhook/*
+	respond @webhook 404
+
+	# The dashboard is under /admin.
 	reverse_proxy api:8000
 
 	header {

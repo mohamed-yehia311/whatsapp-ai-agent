@@ -68,20 +68,17 @@
           margin-bottom:12px }
     .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px }
     @media (max-width:760px) { .grid2 { grid-template-columns:1fr } .bubble { max-width:90% } }
-    .demo-banner { background:#2b2140; color:#ece7fb; text-align:center; padding:6px;
-                   font-size:13px }
   </style>
 </head>
 <body>
-{% if readonly %}<div class="demo-banner">Read-only demo view · fictional data · conversations are deleted after 24 h</div>{% endif %}
 <header class="top">
   <b>{{ business_name or "WhatsApp Agent" }}</b>
   <nav>
     <a href="{{ base }}" class="{{ 'active' if nav == 'inbox' }}">Inbox</a>
     <a href="{{ base }}/appointments" class="{{ 'active' if nav == 'appointments' }}">Bookings</a>
-    {% if not readonly %}<a href="{{ base }}/kb" class="{{ 'active' if nav == 'kb' }}">Knowledge base</a>{% endif %}
+    <a href="{{ base }}/kb" class="{{ 'active' if nav == 'kb' }}">Knowledge base</a>
   </nav>
-  <span class="right">{% if not readonly %}<a href="{{ base }}/logout">Log out</a>{% endif %}</span>
+  <span class="right"><a href="{{ base }}/logout">Log out</a></span>
 </header>
 <main>{% block content %}{% endblock %}</main>
 </body>

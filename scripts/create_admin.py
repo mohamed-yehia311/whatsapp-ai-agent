@@ -26,7 +26,7 @@ async def create_admin(email: str, password: str, business_id: int | None) -> st
         else:
             business = await session.get(Business, business_id)
         if business is None:
-            raise ValueError("no business found: run `make seed-demo` first")
+            raise ValueError("no business found: run `make setup-business` first")
         user = await session.scalar(select(AdminUser).where(AdminUser.email == email))
         if user is None:
             session.add(

@@ -1,84 +1,47 @@
-# Manual steps (only the owner can do these)
+# Connect your WhatsApp number (only you can do these steps)
 
-Everything else is automated. Steps are in the order you will need them.
+## 1. Get a number for the bot
+Use a **spare SIM or eSIM**, not your personal number: WAHA is not an official WhatsApp product,
+and WhatsApp may ban a number that uses it. Internet (VoIP) numbers usually cannot be registered.
 
-## 1. Connect the WhatsApp webhook from your laptop (ngrok)
+1. Put the SIM in a phone and install **WhatsApp Business** (or WhatsApp).
+2. Register the number and set the profile name and picture.
 
-Prerequisites: `.env` has `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
-`WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` (any random string you choose), and the stack
-runs: `make up`. Check credentials with `make check-config`.
+Keep that phone: WhatsApp unlinks the bot if the phone stays offline for about 14 days.
 
-1. Install ngrok (https://ngrok.com/download), create a free account, then:
-   `ngrok config add-authtoken <your-ngrok-token>`
-2. Start the tunnel: `make tunnel` (= `ngrok http 8000`). Copy the `https://….ngrok-free.app`
-   URL it prints.
-3. Open https://developers.facebook.com/apps → your app → **WhatsApp → Configuration**.
-4. Under **Webhook** click **Edit**:
-   - Callback URL: `https://<your-ngrok-host>/webhook`
-   - Verify token: exactly the value of `WHATSAPP_VERIFY_TOKEN` in your `.env`
-   - Click **Verify and save**. (Meta calls `GET /webhook`; the API answers the challenge.)
-5. In the same page, **Webhook fields** → **Manage** → subscribe to **messages**.
-6. **WhatsApp → API Setup**: with the Meta *test number* you can only message up to 5
-   recipient numbers. Add your personal phone under **To** → **Manage phone number list** and
-   confirm the code you receive.
-7. From that phone, send a WhatsApp message to the test number. Watch `make logs`; the reply
-   should arrive on your phone.
-8. The ngrok URL changes every time you restart ngrok (free plan): repeat step 4 each time,
-   or use a reserved ngrok domain / Cloudflare tunnel.
+## 2. Link it to the bot
+1. In the project folder run `make whatsapp`. The first run creates `WAHA_API_KEY` and
+   `WAHA_HMAC_KEY` in your `.env`, starts everything and prints a QR code.
+2. On the bot's phone: **WhatsApp → Linked devices → Link a device**, scan the newest QR code.
+3. The terminal prints `Connected as +20…`.
+4. Send a message to that number **from another phone**. The bot answers.
 
-Troubleshooting
-- Verify fails → the verify token in Meta and `.env` differ, or the tunnel is not running.
-- Messages arrive (logs show `POST /webhook 200`) but no reply on the phone → run
-  `make check-config`; a 401 means the access token expired (temporary tokens last 24 h,
-  see step 2).
-- `401 invalid signature` in logs → `WHATSAPP_APP_SECRET` is not the app secret of *this* app
-  (App settings → Basic → App secret).
+You scan once. After a restart (`make up`, a reboot) it reconnects by itself. `make down` stops
+the bot; `make whatsapp` starts it again without a new code.
 
-## 2. Get a permanent WhatsApp access token
-Temporary tokens from "API Setup" expire after 24 hours.
-1. https://business.facebook.com → Business settings → Users → **System users** → Add
-   (role Admin).
-2. **Add assets** → your app → full control.
-3. **Generate new token** → select the app → permissions `whatsapp_business_messaging` and
-   `whatsapp_business_management` → expiration "Never".
-4. Put it in `.env` as `WHATSAPP_ACCESS_TOKEN`, then `make down && make up`.
+## 3. Make it your business
+1. Edit `data/business.json` (name, opening hours, services and prices) and `data/knowledge.md`
+   (address, FAQ, policies). The files in the repo describe an example dental clinic.
+2. Run `make setup-business`. Run it again after every change.
+3. Optional: put your own number in `.env` as `OWNER_WHATSAPP_NUMBER=2010…`, then run
+   `make up && make setup-business`. The bot messages you when a customer asks for a person.
 
-## 3. Use a real phone number (instead of Meta's test number)
-The test number only talks to 5 pre-registered phones. For a public demo:
-1. Meta app → WhatsApp → API Setup → **Add phone number**: a number that is *not* already
-   on the WhatsApp app (a new SIM, or a landline that can receive a voice-call code).
-2. Fill the business profile (display name must follow Meta's naming rules; approval can
-   take hours/days), verify the number with the code.
-3. Put the new **Phone number ID** in `.env` (`WHATSAPP_PHONE_NUMBER_ID`), then
-   `make down && make up && make seed-demo` (re-binds the demo clinic to the new number).
-4. Meta Business verification may be needed to go beyond the starter messaging limits.
+## 4. Dashboard
+`make create-admin EMAIL=you@example.com PASSWORD='your own long password'`, then open
+http://localhost:8000/admin. Reply to customers there: if you reply from the phone, the bot does
+not know and keeps answering.
 
-## 4. Deploy to a VPS
-Follow `docs/DEPLOY.md` (buy a VPS + domain, DNS A record, `.env`, one compose command).
-Then point the Meta webhook to `https://<your-domain>/webhook` (same as §1 step 4) and set
-`DEMO_MODE=true` for the public demo.
-To see demo mode locally before deploying: `make demo`, then open
-http://localhost:8000/demo/admin and send messages with `make simulate`.
+## If something does not work
+| Problem | What to do |
+|---|---|
+| No reply | `make check-config`, then `make logs` |
+| The QR code expired | Scan the newest one in the terminal, or run `make whatsapp` again |
+| `session status is SCAN_QR_CODE` | The phone was unlinked: run `make whatsapp` and scan again |
+| The bot stays silent for one customer | That chat was handed to a person: dashboard → **Return to bot** |
+| WhatsApp shows a warning or restriction | Stop the bot (`make down`) and wait. Do not link again and again |
 
-## 5. README link + QR code
-`make qr NUMBER=<number in international format, digits only>` prints the `wa.me` link and
-writes `docs/whatsapp-qr.png`. Add both to the README "Try it" section.
+To lower the ban risk: let customers write first, never send bulk messages, and use the number
+normally for a few days before linking it.
 
-## 6. Record the 60–90 s demo video
-Setup: phone with WhatsApp on the left (screen mirroring, e.g. `scrcpy` for Android or
-QuickTime for iPhone), browser with `/admin` (logged in) on the right, `make seed-demo` done,
-`DEMO_OWNER_WA_ID` set if you want the handoff alert on a second phone.
-
-Script (send these from the phone):
-1. "السلام عليكم، بكم تنظيف الأسنان؟" → answer from the KB (400 جنيه, 45 min).
-2. "عايز احجز يوم السبت الجاي الساعة 12" → slots / confirmation; show the booking in
-   **Bookings** on the dashboard.
-3. "عندي شكوى، عايز أكلم حد" → bot hands off; inbox shows "human" with the reason.
-4. On the dashboard: open the conversation, type a reply ("أهلاً، معاك د. منى…") → it
-   arrives on the phone. Click **Return to bot**.
-Record with OBS (or the OS recorder), cut to ≤ 90 s, upload (YouTube unlisted / GitHub
-release), and link it at the top of the README.
-
-## 7. Optional
-- Rotate `JWT_SECRET` and the WhatsApp token if they were ever shared.
-- `make create-admin EMAIL=… PASSWORD=…` on the server for your dashboard login.
+## Keep it online
+The bot answers only while the computer runs. For 24/7, use a server: `docs/DEPLOY.md`.

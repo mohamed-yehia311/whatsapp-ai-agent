@@ -20,8 +20,11 @@ RUN mkdir app && touch app/__init__.py README.md \
        else pip install ".[dev]"; fi \
     && rm -rf app README.md /tmp/wheelhouse
 
-COPY . .
-RUN pip install --no-deps -e . && useradd --create-home appuser && chown -R appuser /app
+# The source tree itself is the package (it wins over the stub installed above): code changes
+# rebuild without pip, so without the network.
+ENV PYTHONPATH=/app
+RUN useradd --create-home appuser
+COPY --chown=appuser . .
 USER appuser
 
 EXPOSE 8000

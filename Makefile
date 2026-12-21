@@ -1,12 +1,10 @@
 # Use the project venv when present, otherwise whatever `python` is on PATH (CI).
 PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 COMPOSE ?= docker compose
-MSG ?= السلام عليكم، بكم تنظيف الأسنان؟
-FROM ?= 201000000001
 TEST_DATABASE_URL ?= postgresql+asyncpg://agent:agent@localhost:5433/agent_test
 
-.PHONY: help install up down logs ps test test-db lint fmt migrate simulate demo seed-demo \
-        ingest create-admin check-config loadtest tunnel qr
+.PHONY: help install up whatsapp down logs ps test test-db lint fmt migrate setup-business \
+        ingest create-admin check-config loadtest wheelhouse
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -19,13 +17,13 @@ up: ## Start api, worker, postgres, redis
 	@echo "API: http://localhost:8000  (health: /health, admin: /admin)"
 
 down: ## Stop the stack
-	$(COMPOSE) down
+	$(COMPOSE) --profile whatsapp down
 
-logs: ## Tail api + worker logs
-	$(COMPOSE) logs -f api worker
+logs: ## Tail api, worker and WhatsApp logs
+	$(COMPOSE) --profile whatsapp logs -f api worker waha
 
 ps:
-	$(COMPOSE) ps
+	$(COMPOSE) --profile whatsapp ps
 
 test-db: ## Start only postgres for the test suite (skipped in CI)
 ifndef CI
@@ -47,15 +45,21 @@ fmt: ## Auto-format
 migrate: ## Apply Alembic migrations (inside the api container)
 	$(COMPOSE) exec api alembic upgrade head
 
-simulate: ## Send a fake incoming WhatsApp message: make simulate MSG="..." [FROM=2010...]
-	$(COMPOSE) exec api python -m scripts.simulate --text "$(MSG)" --from-number "$(FROM)"
+whatsapp: ## Link a WhatsApp number: start everything and show the QR code to scan
+	@test -f .env || cp .env.example .env
+	@for v in WAHA_API_KEY WAHA_HMAC_KEY; do \
+	  grep -qE "^$$v=[^[:space:]#]" .env && continue; \
+	  sed -i "/^$$v=/d" .env; printf '\n%s=%s\n' "$$v" "$$(openssl rand -hex 32)" >> .env; \
+	  echo "created $$v in .env"; \
+	done
+	$(COMPOSE) --profile whatsapp up -d --build --wait
+	$(COMPOSE) exec api python -m scripts.whatsapp_login
 
-check-config: ## Validate WhatsApp + Gemini credentials from .env (never prints secrets)
+check-config: ## Check the WhatsApp connection and the Gemini key (never prints secrets)
 	$(COMPOSE) exec api python -m scripts.check_config
 
-tunnel: ## Expose the local API to Meta with ngrok (see docs/MANUAL_STEPS.md)
-	@command -v ngrok >/dev/null || { echo "ngrok not installed: https://ngrok.com/download (or: cloudflared tunnel --url http://localhost:8000)"; exit 1; }
-	ngrok http 8000
+setup-business: ## Load data/business.json + data/knowledge.md (run again after editing them)
+	$(COMPOSE) exec api python -m scripts.setup_business
 
 ingest: ## Ingest KB docs: make ingest SRC="data/my.pdf https://site/faq" [BUSINESS=1]
 	$(COMPOSE) exec api python -m scripts.ingest $(if $(BUSINESS),--business-id $(BUSINESS),) $(SRC)
@@ -69,17 +73,6 @@ loadtest: ## Load test webhook + worker with the offline LLM: make loadtest N=10
 	$(COMPOSE) -f docker-compose.yml -f docker-compose.loadtest.yml up -d --wait worker
 	$(PY) -m scripts.loadtest --messages $(N) --concurrency $(C) --json-out docs/loadtest-latest.json; \
 	  status=$$?; $(COMPOSE) up -d --wait worker; exit $$status
-
-demo: ## Start the stack in public-demo mode and seed the demo clinic (/demo/admin)
-	DEMO_MODE=true $(COMPOSE) up -d --build --wait
-	$(COMPOSE) exec api python -m scripts.seed_demo
-
-seed-demo: ## Seed the fictional demo clinic (business, hours, services, Arabic KB)
-	$(COMPOSE) exec api python -m scripts.seed_demo
-
-NUMBER ?=
-qr: ## wa.me link + QR code for the demo number: make qr NUMBER=2010XXXXXXXX
-	$(PY) -m scripts.qr $(NUMBER)
 
 wheelhouse: ## Pre-download wheels so `docker build` works on slow/flaky networks
 	$(PY) -c "import tomllib;d=tomllib.load(open('pyproject.toml','rb'));print('\n'.join(d['project']['dependencies']+d['project']['optional-dependencies']['dev']+['setuptools>=69','wheel']))" > /tmp/wa-reqs.txt

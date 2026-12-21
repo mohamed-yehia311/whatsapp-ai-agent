@@ -11,7 +11,7 @@ The owner sees all conversations and bookings and can take over any chat.
 ## Architecture
 
 ```
-WhatsApp Cloud API
+WhatsApp (WAHA)
       │  POST /webhook (signed)
       ▼
 ┌──────────────┐   enqueue    ┌──────────┐
@@ -55,9 +55,9 @@ Repo layout, Docker Compose (api, worker, postgres+pgvector, redis), settings, `
 Alembic setup, Makefile, ruff/mypy/pytest config, GitHub Actions CI.
 
 **Phase 1 — Webhook & queue**
-`GET /webhook` verification, `POST /webhook` with X-Hub-Signature-256 check,
+`POST /webhook` with HMAC signature check,
 parse text messages, enqueue job, worker dedupes by `wa_message_id` and replies with an echo.
-`WhatsAppClient` with retries/backoff. Local simulator script (`make simulate`).
+WhatsApp client with retries/backoff.
 
 **Phase 2 — Conversations & LLM**
 Persist customers/conversations/messages. `LLMClient` interface (OpenAI + Gemini).
@@ -79,26 +79,17 @@ transcript view, take over / return to bot, send manual reply, bookings list, KB
 Per-customer rate limit, LLM token/cost cap per conversation, structured logs,
 basic metrics (p50/p95 reply latency, jobs/min). Load test the webhook + worker
 (Locust or k6) and put the numbers in README. Deploy guide for a VPS (Caddy + TLS).
-Record a 1-minute demo video (Arabic conversation: question → answer → booking → handoff).
 
-**Phase 7 — WhatsApp demo (the demo channel is WhatsApp only; no n8n for now)**
-- Seed a fictional demo business ("عيادة الابتسامة" dental clinic): Arabic KB (services,
-  prices, hours, FAQ), services, and open slots. `make seed-demo`.
-- Demo mode for a public WhatsApp number: per-number rate limit, daily LLM cost cap,
-  conversations auto-deleted after 24h, a short Arabic welcome message explaining it is a
-  demo bot, and a `/reset` command to start over. No real personal data.
-- Read-only admin view of demo conversations (`/demo/admin`) to show the dashboard side.
-- Local dev: document exposing the webhook with a tunnel (cloudflared or ngrok) so Meta can
-  reach it; `make tunnel` if practical.
-- Production: deploy to a VPS behind Caddy (HTTPS) with Docker Compose; document the
-  webhook URL to paste into Meta and a `wa.me/<number>` link + QR code for the README.
-- Record a 60–90s video: phone on WhatsApp (left) + admin dashboard (right):
-  question → answer from KB → booking → handoff → owner replies.
+**Phase 7 — Real WhatsApp number**
+- Connect an ordinary WhatsApp number through WAHA (`make whatsapp`, QR code). WhatsApp is the
+  only way to chat with the bot.
+- Business data in files: `data/business.json`, `data/knowledge.md` (`make setup-business`).
+- Production: deploy to a VPS behind Caddy (HTTPS) with Docker Compose.
 - Put every step only the owner can do in `docs/MANUAL_STEPS.md`.
 
 (Later, optional: n8n integration via outbound event webhooks.)
 
 ## Definition of done (portfolio)
 - One-command local start, CI green, test coverage on core paths
-- README: problem, demo GIF/video, architecture diagram, measured numbers, how to deploy
+- README: problem, architecture diagram, measured numbers, how to deploy
 - `docs/decisions/` explains the main backend choices

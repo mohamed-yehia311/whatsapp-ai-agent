@@ -1,5 +1,8 @@
 # Progress log
 
+> Phases 0–6 describe the project when they were written. The WhatsApp connection and the local
+> message simulator from Phase 1 were replaced in Phase 7.
+
 Each phase entry: what was done, how to verify, what's next, and the backend
 concepts behind it (learning notes). Newest at the bottom.
 
@@ -9,11 +12,6 @@ concepts behind it (learning notes). Newest at the bottom.
   by the API, so only a real call shows it. *Fixed in code*: default is now
   `gemini-3.5-flash-lite` (+ `gemini-embedding-2`). Your `.env` does not set `GEMINI_MODEL`,
   so nothing to do. If you ever set it, use a model that `make check-config` reports as OK.
-- **WhatsApp number is Meta's *Test Number*** (credentials valid, checked with
-  `make check-config`). A test number can only message up to 5 pre-registered recipient
-  phones: add your phone in Meta → WhatsApp → API Setup (see `docs/MANUAL_STEPS.md` §1.6).
-  If your access token is the temporary one from API Setup it expires after 24 h; see §2 for
-  a permanent token.
 
 ## Blocked
 - **`docker build` timed out downloading packages from PyPI** (Phase 6–7, 4 attempts:
@@ -46,17 +44,17 @@ concepts behind it (learning notes). Newest at the bottom.
 
 ## Phase 1 — Webhook & queue ✅ (2026-12-20)
 **Done**
-- `GET /webhook` (Meta verification challenge) and `POST /webhook` with `X-Hub-Signature-256`
+- `GET /webhook` (verification challenge) and `POST /webhook` with `X-Hub-Signature-256`
   HMAC check, payload parser (text, buttons, lists; media → polite "text only" reply).
-- One ARQ job per message (job id = WhatsApp message id); 503 if Redis is down so Meta retries.
+- One ARQ job per message (job id = WhatsApp message id); 503 if Redis is down so the message is re-delivered.
 - Worker stores customer / conversation / inbound message, dedupes on the UNIQUE
   `wa_message_id`, answers with an echo, stores the reply with `latency_ms`, sends it.
 - `WhatsAppClient` (httpx) with retries + exponential backoff + jitter on 429/5xx/network
   errors; fails fast on 4xx. Fake sender for tests and simulator.
-- Simulator: `make simulate MSG="..."` signs a Meta-shaped payload, posts it and prints the
+- Simulator: `make simulate MSG="..."` signs a WhatsApp-shaped payload, posts it and prints the
   reply from the DB. Simulated messages are never sent to real WhatsApp.
 - `make check-config` validates the real WhatsApp and Gemini credentials without printing
-  them. Result today: both OK (WhatsApp is a Meta *test number*).
+  them. Result today: both OK .
 
 **Verify**
 - `make up && make simulate MSG="السلام عليكم"` → `< وصلتني رسالتك: السلام عليكم`
@@ -64,7 +62,7 @@ concepts behind it (learning notes). Newest at the bottom.
 
 **Learning notes**
 - *Fast webhook*: the HTTP handler does only cheap work (HMAC, JSON parse, Redis push,
-  ~5 ms). Anything slow lives in the worker, so Meta never times out and re-sends.
+  ~5 ms). Anything slow lives in the worker, so the sender never times out and re-sends.
 - *Idempotency*: the database, not the application, guarantees "only once":
   `INSERT … ON CONFLICT DO NOTHING RETURNING id` is atomic. If two workers race, Postgres lets
   exactly one insert win. Tests prove it by running 5 copies concurrently.
@@ -115,12 +113,12 @@ concepts behind it (learning notes). Newest at the bottom.
   re-ingesting a source replaces it.
 - `search_kb` tool (top-k cosine search scoped to the business) registered in the agent; the
   system prompt tells the model to answer only from results.
-- CLI: `make ingest SRC="data/demo/clinic_kb.md https://…"`; fictional Arabic demo KB in
-  `data/demo/clinic_kb.md` (used by tests and later by `make seed-demo`). Upload via the admin
+- CLI: `make ingest SRC="data/knowledge.md https://…"`; fictional Arabic example KB in
+  `data/knowledge.md` (also used by tests). Upload via the admin
   API comes in Phase 5.
 
 **Verify** (live, real Gemini, 2026-12-20)
-- `make ingest SRC="data/demo/clinic_kb.md"` → 7 chunks.
+- `make ingest SRC="data/knowledge.md"` → 7 chunks.
 - `make simulate MSG="بكم تنظيف الأسنان؟"` → "تنظيف الأسنان وإزالة الجير بـ 400 جنيه، ومدة
   الجلسة حوالي 45 دقيقة. تحب أحجز لك موعد؟" (~3.0 s end-to-end incl. 2 LLM calls + embedding).
 - English question → English answer from the Arabic KB ("we work with Misr Insurance and
@@ -186,7 +184,7 @@ concepts behind it (learning notes). Newest at the bottom.
   `docs/screenshots/`.
 
 **Verify**
-- `make up && make create-admin EMAIL=owner@demo.local PASSWORD='local-dev-password-1'`, open
+- `make up && make create-admin EMAIL=you@example.com PASSWORD='your own long password'`, open
   http://localhost:8000/admin.
 - `make test` (71 tests: auth, expired/forged tokens, tenant isolation, replies, simulator
   safety, KB upload, dashboard pages), `make lint`.
@@ -213,7 +211,6 @@ concepts behind it (learning notes). Newest at the bottom.
   `docker-compose.loadtest.yml`). Results in README and `docs/loadtest-*.json`.
 - Production deploy: `docker-compose.prod.yml` (Caddy auto-HTTPS, no DB/Redis ports exposed,
   `APP_ENV=prod`, Redis AOF, log rotation), `deploy/Caddyfile`, guide in `docs/DEPLOY.md`.
-- Demo video: only the owner can record it → `docs/MANUAL_STEPS.md` (Phase 7 adds the script).
 
 **Verify**
 - `make test` (77 tests), `make lint`, `make loadtest N=500 C=50`.
@@ -234,44 +231,30 @@ worker from the local venv against the Docker Postgres/Redis (same code, same se
   replies wait their turn. Throughput (jobs/min) and latency (p95) are different questions;
   more worker processes raise the first and cut the second. See decisions 0011–0012.
 
-**Next**: Phase 7 — demo business seed, demo mode, read-only demo dashboard, tunnel, QR.
+**Next**: Phase 7 — connect a real WhatsApp number.
 
-## Phase 7 — WhatsApp demo ✅ (2026-12-21)
+## Phase 7 — WhatsApp through WAHA ✅ (2026-12-21)
 **Done**
-- `make seed-demo`: fictional dental clinic "عيادة الابتسامة" (hours, 6 services with prices,
-  Arabic KB in `data/demo/clinic_kb.md`), idempotent; binds the clinic to the configured
-  WhatsApp number. Optional `DEMO_OWNER_WA_ID` receives handoff alerts.
-- Demo mode (`DEMO_MODE=true`, or `make demo` locally): short Arabic welcome on the first
-  message (stored as `system`, never sent to the LLM), `/reset` (deletes the number's data
-  via `ON DELETE CASCADE`), per-number daily message quota, global daily token budget,
-  24 h retention cron in the worker.
-- `/demo/admin`: read-only dashboard (no reply/status/KB actions, phone numbers masked);
-  404 when demo mode is off.
-- Tunnel: `make tunnel` (ngrok; cloudflared alternative printed) + `docs/MANUAL_STEPS.md` §1.
-  `make qr NUMBER=…` writes the `wa.me` link + QR code. Deploy: `docs/DEPLOY.md` (Phase 6).
-- README rewritten (problem, architecture diagram, quick start, measured numbers, deploy)
-  with a demo GIF recorded from the running stack (`docs/screenshots/demo.gif`).
-- Fixes found while recording the demo: replies follow the language of the customer's
-  *latest* message (an English handoff request used to get an Arabic reply); `/reset` shows
-  correctly inside Arabic text (Unicode isolates); the dashboard transcript stays scrolled to
-  the newest message while it auto-refreshes.
-- The phone + dashboard video, a real number and the VPS are owner-only:
-  `docs/MANUAL_STEPS.md` §3–6 (with a shot list for the video).
+- A normal WhatsApp number is linked with a QR code through a WAHA container: new webhook
+  format and signature (HMAC-SHA512), new send client, `make whatsapp`.
+- `make setup-business` loads `data/business.json` + `data/knowledge.md`; services removed from
+  the file are deactivated, not deleted, because old bookings point to them.
+- Removed: the previous WhatsApp API and its settings, demo mode, the public demo pages, the
+  message simulator and the tunnel. WhatsApp is the only way to chat with the bot.
+- `businesses.wa_phone_number_id` renamed to `wa_session` (migration 0006, data kept).
+- Fixes from the previous version of this phase that stay: replies follow the language of the
+  customer's *latest* message; the dashboard transcript stays at the newest message.
 
 **Verify**
-- `make test`, `make lint`.
-- `make demo`, then `make simulate MSG="السلام عليكم"` (welcome + reply), `MSG="/reset"`, and
-  open http://localhost:8000/demo/admin.
+- `make test`, `make lint`; `make whatsapp`, scan the code, write to the number from another
+  phone. Owner steps: `docs/MANUAL_STEPS.md`.
 
 **Learning notes**
-- *Abuse limits for a public endpoint*: a per-user quota stops one person from spamming; a
-  global budget caps the total bill even if many people come at once. Both are cheap Redis
-  counters with a TTL. See decision 0013.
-- *Data minimisation*: the demo keeps data for 24 h and lets users delete it themselves; the
-  safest personal data is the data you do not keep.
-- *Bidirectional text*: Arabic is right-to-left; neutral characters like `/` take the direction
-  of their neighbours, so `/reset` can render as `reset/`. Unicode isolates fix the display
-  without changing what the user types.
+- *Retry only what is safe*: sending a message is not idempotent. "Connection refused" proves
+  nothing was sent; a read timeout proves nothing, so retrying it can send twice.
+- *Keep the integration at the edge*: only `app/whatsapp/`, the webhook and settings knew the old
+  API, so the agent, booking and knowledge base did not change. See decision 0013.
+- *Defence in depth*: the webhook is unreachable from outside **and** signed. One mistake in the
+  proxy config does not open it.
 
-**Next**: owner steps in `docs/MANUAL_STEPS.md` (connect the webhook with ngrok, real number,
-deploy, video). Optional later: n8n integration via outbound event webhooks.
+**Next**: the owner links a spare number; later, a server for 24/7 (`docs/DEPLOY.md`).

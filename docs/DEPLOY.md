@@ -23,10 +23,9 @@ In `.env` set at least:
 - `DOMAIN=bot.example.com`
 - `POSTGRES_PASSWORD=` a long random string (`openssl rand -hex 24`)
 - `JWT_SECRET=` (`openssl rand -base64 48`)
-- `GEMINI_API_KEY`, `WHATSAPP_ACCESS_TOKEN` (permanent system-user token, see
-  MANUAL_STEPS §2), `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`
+- `GEMINI_API_KEY`
+- `WAHA_API_KEY=` and `WAHA_HMAC_KEY=` (`openssl rand -hex 32` for each)
 - remove the `DATABASE_URL` / `REDIS_URL` lines (the prod compose file sets them)
-- for the public demo: `DEMO_MODE=true`
 
 `APP_ENV=prod` is forced by the compose file: the webhook then refuses unsigned requests and
 the admin cookie is `Secure`.
@@ -38,20 +37,23 @@ docker compose -f docker-compose.prod.yml ps        # all healthy
 curl https://bot.example.com/health                  # {"status":"ok",...}
 docker compose -f docker-compose.prod.yml exec api python -m scripts.check_config
 ```
-Demo data and a dashboard login:
+Business data and a dashboard login:
 ```bash
-docker compose -f docker-compose.prod.yml exec api python -m scripts.seed_demo
+docker compose -f docker-compose.prod.yml exec api python -m scripts.setup_business
 docker compose -f docker-compose.prod.yml exec api python -m scripts.create_admin \
   --email you@example.com --password 'a long password'
 ```
 
-## 4. Connect Meta
-In the Meta app → WhatsApp → Configuration → Webhook:
-- Callback URL: `https://bot.example.com/webhook`
-- Verify token: your `WHATSAPP_VERIFY_TOKEN`
-- Subscribe to the `messages` field.
+## 4. Link WhatsApp
+```bash
+docker compose -f docker-compose.prod.yml exec api python -m scripts.whatsapp_login
+```
+Scan the QR code with the bot's phone (**Linked devices → Link a device**). Link the number in
+one place only: stop the bot on your laptop first (`make down`). WAHA and `/webhook` are not
+reachable from the internet.
 
 ## 5. Operations
+- The `waha_sessions` volume holds the WhatsApp login: treat it like a password.
 - Logs: `docker compose -f docker-compose.prod.yml logs -f api worker` (JSON lines).
 - Metrics: `GET /admin/api/metrics` with an admin token (p50/p95 latency, jobs/min).
 - Update: `git pull && docker compose -f docker-compose.prod.yml up -d --build`

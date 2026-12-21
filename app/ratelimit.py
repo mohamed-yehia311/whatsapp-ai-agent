@@ -1,4 +1,4 @@
-"""Fixed-window counters in Redis (per-customer rate limits, daily demo quotas)."""
+"""Fixed-window counters in Redis (per-customer rate limits)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ from redis.asyncio import Redis
 
 class Counter(Protocol):
     async def hit(self, key: str, window_s: int, amount: int = 1) -> int: ...
-
-    async def get(self, key: str, window_s: int) -> int: ...
 
 
 class RedisCounter:
@@ -35,7 +33,3 @@ class RedisCounter:
             pipe.expire(k, window_s + 5)
             total, _ = await pipe.execute()
         return int(total)
-
-    async def get(self, key: str, window_s: int) -> int:
-        value = await self.redis.get(self._key(key, window_s))
-        return int(value or 0)

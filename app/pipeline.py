@@ -17,15 +17,6 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Business, Conversation, Customer, Message
-from app.demo import (
-    BUDGET_REPLY,
-    DAILY_LIMIT_REPLY,
-    RESET_REPLY,
-    WELCOME,
-    DemoPolicy,
-    delete_customer_data,
-    is_reset,
-)
 from app.ratelimit import Counter
 from app.services import conversations as convs
 from app.whatsapp.client import WhatsAppError, WhatsAppSender
@@ -66,13 +57,12 @@ class EchoResponder:
 class PipelineDeps:
     sessionmaker: async_sessionmaker[AsyncSession]
     sender: WhatsAppSender
-    simulator_sender: WhatsAppSender
+    offline_sender: WhatsAppSender
     responder: Responder
     history_messages: int = 10
     counter: Counter | None = None  # Redis counters; None disables rate limiting
     rate_limit_per_minute: int = 10
     conversation_token_cap: int = 60_000
-    demo: DemoPolicy | None = None  # set when DEMO_MODE=true
 
 
 async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
@@ -81,7 +71,7 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
 
     # --- 1. dedupe + store (own short transaction, so the dedupe record is durable) ---
     async with deps.sessionmaker() as session:
-        business = await convs.resolve_business(session, msg.phone_number_id)
+        business = await convs.resolve_business(session, msg.session)
         customer = await convs.upsert_customer(
             session, business.id, msg.from_wa_id, msg.profile_name, simulated=msg.simulated
         )
@@ -108,17 +98,6 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
         history = await convs.recent_messages(session, locked.id, deps.history_messages)
         ctx = TurnContext(business_row, locked.customer, locked, msg, history)
 
-        if deps.demo is not None and is_reset(msg.text):
-            # Demo: forget everything about this number (cascade), then confirm.
-            await delete_customer_data(session, locked.customer_id)
-            await session.commit()
-            sender = deps.simulator_sender if msg.simulated else deps.sender
-            try:
-                await sender.send_text(msg.from_wa_id, RESET_REPLY)
-            except WhatsAppError as exc:
-                logger.error("send failed: %s", exc)
-            return "replied"
-
         if locked.status != "bot":
             # A human owns this conversation: store the message, do not answer.
             await session.commit()
@@ -126,17 +105,11 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
             return "silent"
         reply: str | None
         limited = await _rate_limited(deps, business_row.id, msg.from_wa_id)
-        demo_verdict = await _demo_verdict(deps, msg.from_wa_id) if limited is None else "ok"
-        tokens_before = locked.tokens_used
-        if limited == "silent" or demo_verdict == "silent":
+        if limited == "silent":
             await session.commit()
             return "silent"
         if limited == "warn":
             reply = RATE_LIMITED_REPLY
-        elif demo_verdict == "warn_daily":
-            reply = DAILY_LIMIT_REPLY
-        elif demo_verdict == "budget":
-            reply = BUDGET_REPLY
         elif msg.text is None:
             reply = UNSUPPORTED_TYPE_REPLY
         elif locked.tokens_used >= deps.conversation_token_cap:
@@ -147,17 +120,10 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
             reply = COST_CAP_REPLY
         else:
             reply = await deps.responder.respond(session, ctx)
-        if deps.demo is not None:
-            await _count_demo_tokens(deps.demo, locked.tokens_used - tokens_before)
         if reply is None:
             await session.commit()
             return "silent"
 
-        welcome_id: int | None = None
-        first_message = len(history) == 1 and history[0].direction == "in"
-        if deps.demo is not None and first_message:
-            welcome = await convs.add_outbound(session, locked.id, WELCOME, sender="system")
-            welcome_id = welcome.id
         received = msg.received_at or started
         latency_ms = max(0, int((time.time() - received) * 1000))
         out = await convs.add_outbound(session, locked.id, reply, latency_ms=latency_ms)
@@ -165,29 +131,10 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
         out_id = out.id
 
     # --- 4. send outside the transaction ---
-    if welcome_id is not None:
-        await deliver(deps, msg.from_wa_id, WELCOME, welcome_id, simulated=msg.simulated)
     await deliver(deps, msg.from_wa_id, reply, out_id, simulated=msg.simulated)
     await run_events(deps, ctx, simulated=msg.simulated)
     logger.info("replied", extra={"latency_ms": latency_ms})
     return "replied"
-
-
-async def _demo_verdict(deps: PipelineDeps, wa_id: str) -> str:
-    if deps.demo is None:
-        return "ok"
-    try:
-        return await deps.demo.check(wa_id)
-    except Exception:
-        logger.exception("demo quota check failed")
-        return "ok"
-
-
-async def _count_demo_tokens(demo: DemoPolicy, tokens: int) -> None:
-    try:
-        await demo.add_tokens(tokens)
-    except Exception:
-        logger.exception("demo token accounting failed")
 
 
 async def _rate_limited(deps: PipelineDeps, business_id: int, wa_id: str) -> str | None:
@@ -220,11 +167,13 @@ async def notify_owner(
         logger.info("handoff: no owner_wa_id configured; visible in the admin dashboard only")
         return
     who = ctx.customer.name or "عميل"
+    wa_id = ctx.customer.wa_id
+    contact = "الرقم مخفي" if wa_id.endswith("@lid") else f"+{wa_id}"
     text_ = (
-        f"🔔 طلب تحويل لموظف\nالعميل: {who} (+{ctx.customer.wa_id})\nالسبب: {reason}\n"
+        f"🔔 طلب تحويل لموظف\nالعميل: {who} ({contact})\nالسبب: {reason}\n"
         f"افتح لوحة التحكم للرد: /admin/conversations/{ctx.conversation.id}"
     )
-    sender = deps.simulator_sender if simulated else deps.sender
+    sender = deps.offline_sender if simulated else deps.sender
     try:
         await sender.send_text(str(owner), text_)
     except WhatsAppError as exc:
@@ -235,7 +184,7 @@ async def deliver(
     deps: PipelineDeps, to: str, body: str, message_id: int, *, simulated: bool = False
 ) -> None:
     """Send a stored outbound message and record its delivery status."""
-    sender = deps.simulator_sender if simulated else deps.sender
+    sender = deps.offline_sender if simulated else deps.sender
     wa_id: str | None = None
     try:
         result = await sender.send_text(to, body)

@@ -9,13 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Business, Conversation, Customer, Message
 
 
-async def resolve_business(session: AsyncSession, phone_number_id: str) -> Business:
-    """Business owning this WhatsApp number; else the oldest business; else create one.
+async def resolve_business(session: AsyncSession, wa_session: str) -> Business:
+    """Business answering on this WhatsApp session; else the oldest business; else create one.
 
     Creation uses INSERT .. ON CONFLICT DO NOTHING so concurrent first messages are safe.
     """
-    key = phone_number_id or "unknown"
-    found = await session.scalar(select(Business).where(Business.wa_phone_number_id == key))
+    key = wa_session or "default"
+    found = await session.scalar(select(Business).where(Business.wa_session == key))
     if found:
         return found
     oldest = await session.scalar(select(Business).order_by(Business.id).limit(1))
@@ -23,10 +23,10 @@ async def resolve_business(session: AsyncSession, phone_number_id: str) -> Busin
         return oldest
     await session.execute(
         pg_insert(Business)
-        .values(name="My Business", wa_phone_number_id=key, settings={})
-        .on_conflict_do_nothing(index_elements=["wa_phone_number_id"])
+        .values(name="My Business", wa_session=key, settings={})
+        .on_conflict_do_nothing(index_elements=["wa_session"])
     )
-    created = await session.scalar(select(Business).where(Business.wa_phone_number_id == key))
+    created = await session.scalar(select(Business).where(Business.wa_session == key))
     assert created is not None
     return created
 

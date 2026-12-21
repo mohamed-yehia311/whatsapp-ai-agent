@@ -1,7 +1,7 @@
 # 0002 — Background jobs with ARQ on Redis
 
 ## Context
-Meta expects the webhook to answer 200 within a few seconds and retries (for hours) when it
+The WhatsApp gateway expects the webhook to answer 200 within a few seconds and retries (for hours) when it
 does not. An LLM reply can take 2–10 s and may hit rate limits. That work cannot happen inside
 the HTTP request.
 
@@ -11,7 +11,7 @@ the HTTP request.
   like the rest of the code, tiny, and uses Redis we need anyway (rate limits, counters).
 - Job id = `wa:<whatsapp message id>`: ARQ will not enqueue a second job with the same id
   while the first one is queued or its result is kept (1 h) — a cheap first dedupe layer.
-- If Redis is down the webhook returns 503, so Meta re-delivers later instead of the message
+- If Redis is down the webhook returns 503, so WAHA re-delivers later instead of the message
   being lost.
 - `JobQueue` is a small protocol; tests use an in-memory implementation.
 

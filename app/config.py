@@ -49,14 +49,13 @@ class Settings(BaseSettings):
     kb_min_score: float = 0.0  # let the model judge relevance; raise to filter
     history_messages: int = 10
 
-    # --- WhatsApp Cloud API -------------------------------------------------
-    whatsapp_access_token: SecretStr | None = None
-    whatsapp_phone_number_id: str | None = None
-    whatsapp_app_secret: SecretStr | None = None
-    whatsapp_verify_token: SecretStr | None = None
-    whatsapp_api_version: str = "v23.0"
-    whatsapp_api_base: str = "https://graph.facebook.com"
-    whatsapp_max_retries: int = 4
+    # --- WhatsApp through WAHA ----------------------------------------------
+    waha_url: str = "http://localhost:3000"
+    waha_api_key: SecretStr | None = None
+    waha_hmac_key: SecretStr | None = None
+    waha_session: str = "default"
+    waha_max_retries: int = 4
+    waha_max_message_age_s: int = 3600  # older messages (backlog after a disconnect) are ignored
 
     # --- Admin --------------------------------------------------------------
     jwt_secret: SecretStr | None = None
@@ -66,11 +65,8 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 10
     conversation_token_cap: int = 60_000
 
-    # --- Demo mode (public WhatsApp demo number) ----------------------------
-    demo_mode: bool = False
-    demo_daily_messages_per_number: int = 40
-    demo_daily_token_cap: int = 400_000
-    demo_retention_hours: int = 24
+    # Digits, optional: this WhatsApp number is told when a customer asks for a person.
+    owner_whatsapp_number: str = ""
 
     @property
     def llm_ready(self) -> bool:
@@ -79,10 +75,6 @@ class Settings(BaseSettings):
         if self.llm_provider == "openai":
             return self.openai_api_key is not None
         return True
-
-    @property
-    def whatsapp_send_ready(self) -> bool:
-        return bool(self.whatsapp_access_token and self.whatsapp_phone_number_id)
 
 
 def missing_config_warnings(settings: Settings) -> list[str]:
@@ -93,18 +85,16 @@ def missing_config_warnings(settings: Settings) -> list[str]:
             f"LLM_PROVIDER={settings.llm_provider} but its API key is not set: "
             "falling back to the offline fake LLM."
         )
-    if not settings.whatsapp_send_ready:
+    if not settings.waha_api_key:
         warnings.append(
-            "WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID not set: replies are logged "
-            "and stored, not sent to WhatsApp."
+            "WAHA_API_KEY not set: replies are logged and stored, not sent to WhatsApp "
+            "(run `make whatsapp`)."
         )
-    if settings.whatsapp_app_secret is None:
+    if not settings.waha_hmac_key:
         warnings.append(
-            "WHATSAPP_APP_SECRET not set: webhook signatures are NOT verified (dev only; "
+            "WAHA_HMAC_KEY not set: webhook signatures are NOT verified (dev only; "
             "POST /webhook is rejected in prod)."
         )
-    if settings.whatsapp_verify_token is None:
-        warnings.append("WHATSAPP_VERIFY_TOKEN not set: GET /webhook verification will fail.")
     if settings.jwt_secret is None:
         warnings.append("JWT_SECRET not set: admin login is disabled.")
     return warnings

@@ -9,14 +9,7 @@ Built as a backend portfolio project: async Python, idempotent message processin
 constraint that makes double booking impossible, RAG on pgvector, tests against real
 PostgreSQL, and measured performance.
 
-![Demo: customer asks a price, books, asks for a person; the owner replies from the dashboard](docs/screenshots/demo.gif)
-
-*The owner's dashboard during a simulated WhatsApp chat (real Gemini replies, fictional clinic):
-price answered from the knowledge base → appointment booked → handoff to a human → staff reply
-→ booking listed.*
-
-> **Try it on WhatsApp / phone + dashboard video:** _coming soon_. Needs a deployed number:
-> see `docs/MANUAL_STEPS.md` §4–6 (deploy, `wa.me` link + QR code, 60–90 s video).
+![Owner dashboard: a conversation](docs/screenshots/conversation.png)
 
 ## What a conversation looks like
 ```
@@ -28,19 +21,19 @@ price answered from the knowledge base → appointment booked → handoff to a h
 🤖 I've connected you with a staff member. Someone from our team will reply here soon.
    (the bot now stays silent; the owner gets an alert and replies from the dashboard)
 ```
-Real replies from the running system (Gemini `gemini-3.5-flash-lite`, fictional demo clinic).
+Real replies from the running system (Gemini `gemini-3.5-flash-lite`, example clinic).
 It answers in the customer's language and dialect (Egyptian Arabic, MSA, English).
 
 ## Architecture
 ```
-WhatsApp Cloud API
-      │  POST /webhook  (X-Hub-Signature-256)
+Customer's WhatsApp ◄──► WAHA container (linked device of the bot's phone)
+      │  POST /webhook  (HMAC-SHA512)          ▲ POST /api/sendText (from the worker)
       ▼
 ┌────────────────────┐  enqueue (job id = message id)  ┌─────────┐
-│ FastAPI            │ ──────────────────────────────► │  Redis  │◄── rate limits, quotas
+│ FastAPI            │ ──────────────────────────────► │  Redis  │◄── rate limits
 │  /webhook  (~10 ms)│                                 └────┬────┘
 │  /admin (JWT+HTMX) │                                      │
-│  /admin/api, /demo │                            ┌─────────▼──────────────────────────┐
+│  /admin/api        │                            ┌─────────▼──────────────────────────┐
 └─────────┬──────────┘                            │ ARQ worker                          │
           │                                       │ 1 dedupe: INSERT … ON CONFLICT      │
           ▼                                       │ 2 lock conversation, load history   │
@@ -66,31 +59,32 @@ Every design choice has a short note (context → decision → trade-offs) in
 ## Quick start (local)
 Requirements: Docker + Docker Compose, `make`, Python 3.12 (only for running tests/lint on the host).
 ```bash
-cp .env.example .env            # add GEMINI_API_KEY; WhatsApp values are optional locally
-make up                         # api, worker, postgres+pgvector, redis (migrations run on start)
-make seed-demo                  # fictional dental clinic: hours, 6 services, Arabic KB
-make simulate MSG="بكم تنظيف الأسنان؟"
+cp .env.example .env            # add GEMINI_API_KEY and JWT_SECRET
+make whatsapp                   # start everything, then scan the QR code with the bot's phone
+make setup-business             # load data/business.json + data/knowledge.md
 make create-admin EMAIL=you@example.com PASSWORD='a long password'
-open http://localhost:8000/admin
 ```
-No Gemini key? The app starts with a warning and uses an offline keyword-based LLM, so the
-whole pipeline still runs. `make check-config` validates your real WhatsApp/Gemini
-credentials without printing them. Connecting a real WhatsApp number: `docs/MANUAL_STEPS.md`.
+Send a WhatsApp message to the bot's number from another phone. Dashboard:
+http://localhost:8000/admin. Step by step, and what to do when it does not work:
+[`docs/MANUAL_STEPS.md`](docs/MANUAL_STEPS.md).
+
+> **Use a spare number.** The connection uses [WAHA](https://waha.devlike.pro), which is not an
+> official WhatsApp product: WhatsApp may ban the number.
+
+No Gemini key? The app starts with a warning and uses an offline keyword-based LLM.
+`make check-config` checks the WhatsApp connection and the Gemini key without printing secrets.
 
 | Command | What it does |
 |---|---|
 | `make up` / `make down` / `make logs` | start / stop / tail the stack |
 | `make test` | test suite (starts Postgres in Docker if needed) |
 | `make lint` | ruff (lint + format check) + mypy `--strict` |
-| `make simulate MSG="…" [FROM=2010…]` | send a signed fake WhatsApp message, print the reply |
-| `make seed-demo` | seed the demo clinic (idempotent) |
-| `make demo` | start in public-demo mode + seed; read-only view at `/demo/admin` |
+| `make whatsapp` | link a WhatsApp number (QR code) and start everything |
+| `make setup-business` | load name, hours, services and knowledge from `data/` (idempotent) |
 | `make ingest SRC="data/x.pdf https://site/faq"` | add KB documents (PDF, DOCX, TXT/MD, HTML, URLs) |
 | `make create-admin EMAIL=… PASSWORD=…` | dashboard login |
-| `make check-config` | test WhatsApp + Gemini credentials (no secrets printed) |
+| `make check-config` | check the WhatsApp connection and the Gemini key |
 | `make loadtest N=500 C=50` | load test webhook + worker |
-| `make tunnel` | expose the local API with ngrok for Meta |
-| `make qr NUMBER=2010…` | `wa.me` link + QR code |
 | `make wheelhouse` | pre-download wheels for Docker builds on slow networks |
 
 ## Measured numbers
@@ -109,41 +103,39 @@ one worker drains them at ~80–100 jobs/s; more worker processes scale this lin
 
 With the real LLM (Gemini free tier) one reply takes **~1–2 s** for small talk and
 **~1.5–3.5 s** when the agent calls a tool (KB search, booking), measured with
-`make simulate`. Live latency percentiles: `GET /admin/api/metrics`.
+single messages. Live latency percentiles: `GET /admin/api/metrics`.
 
 ## Tests and quality
-- **92 tests** (pytest + pytest-asyncio + httpx), run against a real PostgreSQL + pgvector
+- **104 tests** (pytest + pytest-asyncio + httpx), run against a real PostgreSQL + pgvector
   database migrated by Alembic; LLM, WhatsApp and Redis are fakes — no network in tests.
 - Covers: signature check, dedupe under concurrency, retries/backoff, Gemini/OpenAI request
   shapes, agent tool loop, Arabic RAG, slots/booking/cancel, concurrent double-booking,
-  handoff, JWT auth + tenant isolation, dashboard, rate limits, token caps, demo mode.
+  handoff, JWT auth + tenant isolation, dashboard, rate limits, token caps, WhatsApp login.
 - `ruff` + `mypy --strict`; GitHub Actions runs lint + tests on every push.
 
 ## Project layout
 ```
 app/
-  api/          webhook, admin JSON API, HTMX dashboard, demo view, metrics, health
-  whatsapp/     signature check, payload parser, Cloud API client (+ fake)
+  api/          webhook, admin JSON API, HTMX dashboard, metrics, health
+  whatsapp/     signature check, event parser, WAHA client (+ fake)
   llm/          LLMClient interface: Gemini, OpenAI, offline/scripted fakes, retry
   agent/        prompt, agent loop, tools (search_kb, booking, handoff)
   rag/          loaders (PDF/DOCX/TXT/URL), chunking, cached embeddings, search
   booking/      slots, book (exclusion constraint), cancel
   admin/        auth (bcrypt + JWT), queries/actions
-  worker/       ARQ worker settings, jobs, demo retention cron
+  worker/       ARQ worker settings, jobs
   pipeline.py   one incoming message, end to end
 migrations/     Alembic (async)
-scripts/        simulate, ingest, seed_demo, create_admin, check_config, loadtest, qr
+scripts/        whatsapp_login, setup_business, ingest, create_admin, check_config, loadtest
 docs/           SPEC, PROGRESS, decisions/, DEPLOY, MANUAL_STEPS, screenshots
 ```
 
 ## Deploy
 Single VPS with Docker Compose and Caddy (automatic HTTPS): [`docs/DEPLOY.md`](docs/DEPLOY.md).
-Set `DEMO_MODE=true` for a public demo number (welcome message, `/reset`, per-number and
-daily LLM quotas, 24 h data retention, read-only `/demo/admin`).
 
 ![Inbox](docs/screenshots/inbox.png)
 
 ## Privacy note
 The default LLM is the Gemini **free tier**, where Google may use the data to improve its
-products. Use only fictional demo data with it (the seeded clinic is fictional); use a paid
+products. Use only fictional data with it (the example clinic is fictional); use a paid
 tier or another provider for real customers.
