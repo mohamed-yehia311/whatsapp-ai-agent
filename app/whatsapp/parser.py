@@ -1,8 +1,7 @@
 """Parse WAHA webhook events into flat `IncomingMessage`s.
 
-Event shape: {"event": "message", "session": "default", "payload": {id, from, fromMe, body, ...}}.
-Only direct messages from customers matter: groups, statuses, channels, our own messages and
-system notifications are ignored.
+Event shape: {"event": "message.any", "session": ..., "payload": {id, from, fromMe, body, ...}}.
+Only direct messages matter: groups, statuses, channels and system notifications are ignored.
 """
 
 from __future__ import annotations
@@ -13,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel
 
 _PHONE_SUFFIXES = {"c.us", "s.whatsapp.net"}
+_EVENTS = {"message", "message.any"}
 
 
 class IncomingMessage(BaseModel):
@@ -23,6 +23,8 @@ class IncomingMessage(BaseModel):
     text: str | None = None
     profile_name: str | None = None
     timestamp: int = 0
+    # The keyword was just used: begin a new conversation, with the introduction.
+    starts_chat: bool = False
     # Load-test traffic: stored and answered, but the reply never reaches WhatsApp.
     simulated: bool = False
     # Wall-clock time the webhook received it (set by the API): latency includes queue wait.
@@ -84,7 +86,7 @@ def _profile_name(payload: dict[str, Any]) -> str | None:
 
 def parse_webhook(event: dict[str, Any]) -> IncomingMessage | None:
     payload = event.get("payload")
-    if event.get("event") != "message" or not isinstance(payload, dict) or payload.get("fromMe"):
+    if event.get("event") not in _EVENTS or not isinstance(payload, dict) or payload.get("fromMe"):
         return None
     sender = normalize_sender(str(payload.get("from") or ""))
     content = _content(payload)
@@ -103,6 +105,32 @@ def parse_webhook(event: dict[str, Any]) -> IncomingMessage | None:
     )
 
 
+def _ids(payload: dict[str, Any], fields: tuple[str, ...], raw: tuple[str, ...]) -> list[str]:
+    """Distinct customer ids found in the payload and in the engine's raw `Info` block."""
+    data = payload.get("_data")
+    info = data.get("Info") if isinstance(data, dict) else None
+    values = [payload.get(f) for f in fields]
+    values += [info.get(f) for f in raw] if isinstance(info, dict) else []
+    ids = [normalize_sender(v) for v in values if isinstance(v, str)]
+    return list(dict.fromkeys(i for i in ids if i))
+
+
+def sender_ids(event: dict[str, Any]) -> list[str]:
+    """WhatsApp may know one person by phone number and by hidden id: return both if given."""
+    return _ids(event["payload"], ("from",), ("Chat", "Sender", "SenderAlt"))
+
+
+def owner_replied_in(event: dict[str, Any]) -> list[str]:
+    """Ids of the chat in which the owner typed a message on their own phone, else []."""
+    payload = event.get("payload")
+    if event.get("event") not in _EVENTS or not isinstance(payload, dict):
+        return []
+    # source is "api" for the bot's own replies.
+    if payload.get("fromMe") is not True or payload.get("source") != "app":
+        return []
+    return _ids(payload, ("to", "from"), ("Chat", "RecipientAlt"))
+
+
 def build_text_event(
     *,
     wa_message_id: str,
@@ -115,7 +143,7 @@ def build_text_event(
 ) -> dict[str, Any]:
     """Build a WAHA-shaped event (used by the tests and the load test)."""
     event: dict[str, Any] = {
-        "event": "message",
+        "event": "message.any",
         "session": session,
         "payload": {
             "id": wa_message_id,

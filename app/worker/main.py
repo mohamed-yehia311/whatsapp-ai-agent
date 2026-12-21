@@ -15,9 +15,11 @@ from app.db.session import dispose_engine, get_sessionmaker
 from app.llm.factory import build_llm
 from app.logging import bind_log_context, configure_logging, reset_log_context
 from app.pipeline import PipelineDeps, handle_incoming
+from app.profile import load_profile
 from app.queue import PROCESS_INCOMING
 from app.ratelimit import RedisCounter
 from app.whatsapp.client import FakeWhatsAppClient, build_whatsapp_sender
+from app.whatsapp.guard import build_guard
 from app.whatsapp.parser import IncomingMessage
 
 logger = logging.getLogger(__name__)
@@ -25,16 +27,20 @@ logger = logging.getLogger(__name__)
 
 def build_deps() -> PipelineDeps:
     settings = get_settings()
-    counter = RedisCounter(Redis.from_url(settings.redis_url))
+    profile = load_profile()
+    redis = Redis.from_url(settings.redis_url)
+    counter = RedisCounter(redis)
     return PipelineDeps(
         sessionmaker=get_sessionmaker(),
-        sender=build_whatsapp_sender(settings),
+        sender=build_whatsapp_sender(settings, build_guard(settings, redis)),
         offline_sender=FakeWhatsAppClient(status="simulated"),
-        responder=AgentResponder(build_llm(settings), settings, tools=build_tool_registry),
+        responder=AgentResponder(build_llm(settings), settings, profile, tools=build_tool_registry),
         history_messages=settings.history_messages,
         counter=counter,
         rate_limit_per_minute=settings.rate_limit_per_minute,
         conversation_token_cap=settings.conversation_token_cap,
+        profile=profile,
+        owner_phone=settings.owner_phone,
     )
 
 

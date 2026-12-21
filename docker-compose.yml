@@ -10,8 +10,6 @@ x-app: &app
     DATABASE_URL: postgresql+asyncpg://agent:agent@postgres:5432/agent
     REDIS_URL: redis://redis:6379/0
     WAHA_URL: http://waha:3000
-  volumes:
-    - ./data:/app/data:ro   # business.json, knowledge.md, files to ingest
   depends_on:
     postgres:
       condition: service_healthy
@@ -50,6 +48,7 @@ services:
     <<: *app
     command: >
       sh -c "alembic upgrade head &&
+             (python -m scripts.load_profile || echo 'WARNING: knowledge not updated') &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
     ports:
       - "127.0.0.1:8000:8000"
@@ -76,7 +75,7 @@ services:
       WHATSAPP_API_KEY_EXCLUDE_PATH: ping
       WHATSAPP_DEFAULT_ENGINE: GOWS
       WHATSAPP_HOOK_URL: http://api:8000/webhook
-      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_EVENTS: message.any   # ".any": also what you type yourself, so the bot steps out
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_KEY:-}
       WHATSAPP_HOOK_RETRIES_POLICY: exponential
       WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: 2

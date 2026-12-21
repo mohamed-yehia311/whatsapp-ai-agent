@@ -1,0 +1,25 @@
+{
+  "name": "Mohamed Yehia",
+  "timezone": "Africa/Cairo",
+  "keywords": ["portfolio", "بورتفوليو", "بورتفليو"],
+  "about": [
+    "Backend software engineer first, AI engineer second. Computer Science student at E-JUST, graduating March 2027 (expected). Based in Cairo, Egypt.",
+    "Education: B.Sc. Computer Science and Engineering, E-JUST, CGPA 3.76/4.00, full merit scholarship, ranked first in Aswan.",
+    "Backend: Python, FastAPI, Node.js, Express, PostgreSQL, Redis, MongoDB, REST APIs, background workers, webhooks. DevOps: Docker, CI/CD, currently training in Kubernetes, Jenkins, Ansible, Terraform.",
+    "AI: LLM agents, RAG, vector databases, fine-tuning, real-time voice AI.",
+    "Project: URL Shortener (Node.js, TypeScript, PostgreSQL, Redis, ClickHouse): fast cached redirects, role-based access, click analytics.",
+    "Project: WhatsApp AI Agent, this bot (Python, FastAPI, PostgreSQL + pgvector, Redis, Docker): answers from my own documents.",
+    "Project: Call Bot (FastAPI, WebRTC, Twilio, Qdrant): real-time AI phone agent for customer and sales calls.",
+    "Project: Mini-RAG (FastAPI, Qdrant, MongoDB, LangChain): answers questions from documents.",
+    "Project: AI Agent for Social Media Marketing (FastAPI, MongoDB, LangGraph): multi-tenant SaaS, drafts posts for owner approval.",
+    "Other projects: Hugging Face Tagging Bot (FastAPI, MCP), LayoutLMv3 invoice extraction (PyTorch, 95.8% F1), DeepSeek-R1 medical QA fine-tuning, CheckMate (Flutter app).",
+    "Open to work: internships and jobs, backend first, then AI.",
+    "GitHub: https://github.com/mohamed-yehia311",
+    "LinkedIn: https://linkedin.com/in/mohamed-yehia",
+    "Email: mohamed.yehia3652@gmail.com"
+  ],
+  "intro": {
+    "English": "👋 Hi! This is Mohamed's *AI version*, not Mohamed himself. Ask me about my projects, skills or experience. Send *stop* to end this chat.",
+    "Arabic": "👋 أهلاً! أنا *نسخة محمد بالذكاء الاصطناعي*، مش محمد نفسه. اسألني عن مشاريعي أو مهاراتي أو خبرتي. ابعت *وقف* لإنهاء المحادثة."
+  }
+}

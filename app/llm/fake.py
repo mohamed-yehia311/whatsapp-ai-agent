@@ -64,7 +64,7 @@ class ScriptedLLM:
         return [hash_embed(t, self.dim) for t in texts]
 
 
-HANDOFF_WORDS = ("موظف", "انسان", "إنسان", "شكوى", "مدير", "human", "agent", "complain")
+NOTIFY_WORDS = ("وظيفة", "مقابلة", "كلم محمد", "hire", "interview", "job")
 
 
 @dataclass
@@ -83,12 +83,12 @@ class OfflineLLM:
         if last.role == "tool":
             return LLMResponse(text=self._summarize_tool(last), input_tokens=50, output_tokens=30)
         text = last.content
-        if "handoff_to_human" in tool_names and any(w in text.lower() for w in HANDOFF_WORDS):
-            return self._call("handoff_to_human", {"reason": text[:200]})
+        if "notify_owner" in tool_names and any(w in text.lower() for w in NOTIFY_WORDS):
+            return self._call("notify_owner", {"summary": text[:200]})
         if "search_kb" in tool_names:
             return self._call("search_kb", {"query": text})
         return LLMResponse(
-            text="(وضع تجريبي بدون نموذج لغوي) وصلتني رسالتك: " + text,
+            text="(بدون نموذج لغوي) وصلتني رسالتك: " + text,
             input_tokens=20,
             output_tokens=10,
         )
@@ -111,7 +111,7 @@ class OfflineLLM:
         if msg.name == "search_kb":
             results = data.get("results") or []
             if not results:
-                return "عذرًا، لا أجد هذه المعلومة. هل تريد التحدث مع أحد الموظفين؟"
+                return "عذرًا، لا أجد هذه المعلومة. هل تحب أن أوصل سؤالك لمحمد؟"
             return str(results[0].get("content", ""))[:700]
         return str(data.get("message") or data)[:500]
 

@@ -3,8 +3,8 @@ PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 COMPOSE ?= docker compose
 TEST_DATABASE_URL ?= postgresql+asyncpg://agent:agent@localhost:5433/agent_test
 
-.PHONY: help install up whatsapp down logs ps test test-db lint fmt migrate setup-business \
-        ingest create-admin check-config loadtest wheelhouse
+.PHONY: help install up whatsapp down logs ps test test-db lint fmt migrate \
+        check-config loadtest wheelhouse
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -12,9 +12,9 @@ help: ## Show targets
 install: ## Install the package + dev tools into the current Python
 	$(PY) -m pip install -e ".[dev]"
 
-up: ## Start api, worker, postgres, redis
+up: ## Start or update everything (also after editing data/)
 	$(COMPOSE) up -d --build --wait
-	@echo "API: http://localhost:8000  (health: /health, admin: /admin)"
+	@echo "API: http://localhost:8000  (health: /health)"
 
 down: ## Stop the stack
 	$(COMPOSE) --profile whatsapp down
@@ -57,15 +57,6 @@ whatsapp: ## Link a WhatsApp number: start everything and show the QR code to sc
 
 check-config: ## Check the WhatsApp connection and the Gemini key (never prints secrets)
 	$(COMPOSE) exec api python -m scripts.check_config
-
-setup-business: ## Load data/business.json + data/knowledge.md (run again after editing them)
-	$(COMPOSE) exec api python -m scripts.setup_business
-
-ingest: ## Ingest KB docs: make ingest SRC="data/my.pdf https://site/faq" [BUSINESS=1]
-	$(COMPOSE) exec api python -m scripts.ingest $(if $(BUSINESS),--business-id $(BUSINESS),) $(SRC)
-
-create-admin: ## Dashboard login: make create-admin EMAIL=you@x.com PASSWORD='long pass' [BUSINESS=1]
-	$(COMPOSE) exec api python -m scripts.create_admin --email "$(EMAIL)" --password '$(PASSWORD)' $(if $(BUSINESS),--business-id $(BUSINESS),)
 
 N ?= 500
 C ?= 50

@@ -26,7 +26,6 @@ async def ingest_text(
     llm: LLMClient,
     settings: Settings,
     *,
-    business_id: int,
     title: str,
     source: str,
     text: str,
@@ -36,11 +35,7 @@ async def ingest_text(
     if not chunks:
         raise ValueError("document has no text")
     old_ids = (
-        await session.scalars(
-            select(KbDocument.id).where(
-                KbDocument.business_id == business_id, KbDocument.source == source
-            )
-        )
+        await session.scalars(select(KbDocument.id).where(KbDocument.source == source))
     ).all()
     if old_ids:
         await session.execute(delete(KbDocument).where(KbDocument.id.in_(old_ids)))
@@ -54,13 +49,12 @@ async def ingest_text(
         task="document",
         namespace=embedding_namespace(settings, llm),
     )
-    doc = KbDocument(business_id=business_id, title=title, source=source)
+    doc = KbDocument(title=title, source=source)
     session.add(doc)
     await session.flush()
     session.add_all(
         KbChunk(
             document_id=doc.id,
-            business_id=business_id,
             chunk_index=i,
             content=content,
             embedding=vector,

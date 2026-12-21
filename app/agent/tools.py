@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.db.models import Business, Conversation, Customer
+from app.db.models import Conversation, Customer
 from app.llm.base import LLMClient, ToolSpec
 
 logger = logging.getLogger(__name__)
@@ -22,7 +22,6 @@ class ToolContext:
     session: AsyncSession
     settings: Settings
     llm: LLMClient
-    business: Business
     customer: Customer
     conversation: Conversation
     # Side effects the pipeline must perform after the turn (e.g. notify the owner).
@@ -64,4 +63,4 @@ class ToolRegistry:
 
 
 class ToolInputError(ValueError):
-    """Bad arguments from the model (unknown service, invalid date, ...)."""
+    """Bad arguments from the model (e.g. an empty query)."""

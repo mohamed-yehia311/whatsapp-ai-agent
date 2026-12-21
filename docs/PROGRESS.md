@@ -1,7 +1,7 @@
 # Progress log
 
-> Phases 0–6 describe the project when they were written. The WhatsApp connection and the local
-> message simulator from Phase 1 were replaced in Phase 7.
+> Phases 0–7 describe the project when they were written: a bot for small businesses. Phase 8 turned
+> it into a personal portfolio assistant and removed booking, the dashboard and the simulator.
 
 Each phase entry: what was done, how to verify, what's next, and the backend
 concepts behind it (learning notes). Newest at the bottom.
@@ -258,3 +258,24 @@ worker from the local venv against the Docker Postgres/Redis (same code, same se
   proxy config does not open it.
 
 **Next**: the owner links a spare number; later, a server for 24/7 (`docs/DEPLOY.md`).
+
+## Phase 8 — Personal portfolio assistant ✅ (2026-12-21)
+**Done**
+- The bot presents my work instead of a clinic: `data/profile.json` + `data/knowledge.md`, first
+  person, says it is an AI, `notify_owner` for offers.
+- Chat gate: silent unless the keyword is used; stops on `stop`, on my own reply, or after 12 h.
+- Ban protection: typing time, one message at a time, daily limits, pause after a restriction.
+- Removed: booking, dashboard, admin login, metrics API, document upload, Caddy, and the
+  multi-business tables (migration 0007). Seven dependencies fewer.
+
+**Verify**
+- `make test`, `make lint`, `make whatsapp`; send `portfolio` from another phone.
+
+**Learning notes**
+- *Drop data early*: the cheapest and most private way to handle a message you do not need is to
+  never store it. That is why the gate sits in the webhook and not in the worker.
+- *State with a TTL*: "is this chat open?" is a Redis key that expires by itself. No table, no
+  cleanup job, and losing it only makes the bot silent.
+- *Circuit breaker*: after a restriction, continuing to send makes things worse. One error opens the
+  breaker for a day. See decision 0014.
+- *Deleting code is a feature*: one user does not need multi-tenancy.

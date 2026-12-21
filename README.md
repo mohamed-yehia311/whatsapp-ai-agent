@@ -1,46 +1,32 @@
-# WhatsApp AI Agent — Arabic-first customer service for small businesses
+# WhatsApp AI Agent: ask my AI version about my work
 
-A WhatsApp bot for a small business (clinic or shop) that **answers from the business's own
-documents**, **books, reschedules and cancels appointments**, and **hands the chat to a human**
-when needed. The owner gets a dashboard to read every conversation, take over, reply, and
-manage bookings and the knowledge base.
+Write `portfolio` to my WhatsApp and an AI version of me answers questions about my projects,
+skills and experience, in Arabic or English. If you have an offer, it tells the real me.
 
-Built as a backend portfolio project: async Python, idempotent message processing, a database
-constraint that makes double booking impossible, RAG on pgvector, tests against real
-PostgreSQL, and measured performance.
+Built as a backend project: async Python, a fast signed webhook with a worker behind it,
+idempotent message processing, RAG on PostgreSQL + pgvector, and tests against a real database.
 
-![Owner dashboard: a conversation](docs/screenshots/conversation.png)
-
-## What a conversation looks like
-```
-👤 بكم تنظيف الأسنان؟
-🤖 تنظيف الأسنان وإزالة الجير بـ 400 جنيه، ومدة الجلسة حوالي 45 دقيقة. تحب أحجز لك موعد؟ 😊
-👤 الساعة 12 الظهر يوم السبت تمام
-🤖 تم حجز تنظيف الأسنان وإزالة الجير يوم السبت 2026-12-26 الساعة 12:00 ظهراً.
-👤 Can I speak to a person? I have a complaint
-🤖 I've connected you with a staff member. Someone from our team will reply here soon.
-   (the bot now stays silent; the owner gets an alert and replies from the dashboard)
-```
-Real replies from the running system (Gemini `gemini-3.5-flash-lite`, example clinic).
-It answers in the customer's language and dialect (Egyptian Arabic, MSA, English).
+- **It says it is an AI** in the first message, and answers only from my resume and project notes.
+- **It is silent by default.** It runs on a personal number, so messages without the keyword are
+  dropped before they are stored or sent to the AI.
+- **It steps out** when I write in the chat myself, or when the visitor writes `stop`.
 
 ## Architecture
 ```
-Customer's WhatsApp ◄──► WAHA container (linked device of the bot's phone)
+Visitor's WhatsApp  ◄──► WAHA container (linked device of my phone)
       │  POST /webhook  (HMAC-SHA512)          ▲ POST /api/sendText (from the worker)
       ▼
 ┌────────────────────┐  enqueue (job id = message id)  ┌─────────┐
-│ FastAPI            │ ──────────────────────────────► │  Redis  │◄── rate limits
+│ FastAPI            │ ──────────────────────────────► │  Redis  │◄── gate, limits
 │  /webhook  (~10 ms)│                                 └────┬────┘
-│  /admin (JWT+HTMX) │                                      │
-│  /admin/api        │                            ┌─────────▼──────────────────────────┐
+│  chat gate         │                                      │
+│  /health           │                            ┌─────────▼──────────────────────────┐
 └─────────┬──────────┘                            │ ARQ worker                          │
           │                                       │ 1 dedupe: INSERT … ON CONFLICT      │
           ▼                                       │ 2 lock conversation, load history   │
 ┌────────────────────┐ ◄───────────────────────── │ 3 agent: LLM ⇄ tools                │
-│ PostgreSQL 16      │                            │   search_kb · list_available_slots  │
-│ + pgvector (HNSW)  │                            │   book / cancel · handoff_to_human  │
-│ + exclusion constr.│                            │ 4 send reply (retry + backoff)      │
+│ PostgreSQL 16      │                            │   search_kb · notify_owner          │
+│                    │                            │ 4 type, then send the reply         │
 └────────────────────┘                            └──────────────┬──────────────────────┘
                                                                  │ LLMClient
                                                    Gemini (default) · OpenAI · offline fake
@@ -48,44 +34,40 @@ Customer's WhatsApp ◄──► WAHA container (linked device of the bot's phon
 - **Fast webhook**: verify signature, enqueue, return 200. Everything slow runs in the worker.
 - **At most once**: `messages.wa_message_id` is `UNIQUE`; the worker inserts with
   `ON CONFLICT DO NOTHING` and stops if the row already exists (tested with 5 concurrent copies).
-- **No double booking**: `EXCLUDE USING gist (business_id WITH =, tstzrange(starts_at, ends_at) WITH &&) WHERE status='booked'`.
+- **Silent by default**: a chat gate in the webhook drops everything without the keyword before
+  it is stored, queued or sent to the LLM.
+- **Careful sending**: read receipt, typing time, one message at a time, daily limits, and a
+  24-hour pause at the first restriction from WhatsApp. A failed send is never repeated blindly.
 - **RAG**: heading-aware chunks → `gemini-embedding-2` (768 dims, cached) → pgvector HNSW
-  cosine search, scoped per business.
-- **Handoff**: conversation status `bot | human | closed`; while `human` the bot is silent.
+  cosine search.
+- **Takeover**: when I write in a chat myself, the bot leaves it.
 
 Every design choice has a short note (context → decision → trade-offs) in
 [`docs/decisions/`](docs/decisions/).
 
-## Quick start (local)
-Requirements: Docker + Docker Compose, `make`, Python 3.12 (only for running tests/lint on the host).
+## Quick start
+Requirements: Docker with Compose, and `make`.
 ```bash
-cp .env.example .env            # add GEMINI_API_KEY and JWT_SECRET
-make whatsapp                   # start everything, then scan the QR code with the bot's phone
-make setup-business             # load data/business.json + data/knowledge.md
-make create-admin EMAIL=you@example.com PASSWORD='a long password'
+cp .env.example .env     # add GEMINI_API_KEY and OWNER_PHONE
+make whatsapp            # start everything, then scan the QR code
 ```
-Send a WhatsApp message to the bot's number from another phone. Dashboard:
-http://localhost:8000/admin. Step by step, and what to do when it does not work:
-[`docs/MANUAL_STEPS.md`](docs/MANUAL_STEPS.md).
+Then send `portfolio` to the number from another phone. To make it yours, edit
+[`data/profile.json`](data/profile.json) and [`data/knowledge.md`](data/knowledge.md) and run
+`make up`. Daily use and problems: [`docs/MANUAL_STEPS.md`](docs/MANUAL_STEPS.md). Running it on a
+server: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
-> **Use a spare number.** The connection uses [WAHA](https://waha.devlike.pro), which is not an
-> official WhatsApp product: WhatsApp may ban the number.
-
-No Gemini key? The app starts with a warning and uses an offline keyword-based LLM.
-`make check-config` checks the WhatsApp connection and the Gemini key without printing secrets.
+> The connection uses [WAHA](https://waha.devlike.pro), which is not an official WhatsApp product:
+> WhatsApp may ban the number. The bot lowers that risk
+> ([decision 0014](docs/decisions/0014-personal-number-and-ban-safety.md)) but cannot remove it.
 
 | Command | What it does |
 |---|---|
-| `make up` / `make down` / `make logs` | start / stop / tail the stack |
-| `make test` | test suite (starts Postgres in Docker if needed) |
-| `make lint` | ruff (lint + format check) + mypy `--strict` |
-| `make whatsapp` | link a WhatsApp number (QR code) and start everything |
-| `make setup-business` | load name, hours, services and knowledge from `data/` (idempotent) |
-| `make ingest SRC="data/x.pdf https://site/faq"` | add KB documents (PDF, DOCX, TXT/MD, HTML, URLs) |
-| `make create-admin EMAIL=… PASSWORD=…` | dashboard login |
+| `make whatsapp` | start everything and link the number (QR code) |
+| `make up` / `make down` / `make logs` | start or update / stop / follow the logs |
 | `make check-config` | check the WhatsApp connection and the Gemini key |
-| `make loadtest N=500 C=50` | load test webhook + worker |
-| `make wheelhouse` | pre-download wheels for Docker builds on slow networks |
+| `make test` / `make lint` | tests / ruff + mypy `--strict` |
+| `make loadtest N=500 C=50` | load test the webhook and the worker |
+| `make wheelhouse` | download wheels once, for Docker builds on slow networks |
 
 ## Measured numbers
 `make loadtest` on a laptop (12 threads), whole stack in Docker: API (2 uvicorn workers),
@@ -101,41 +83,29 @@ machine. The worker uses the offline LLM, so this measures *this system*, not Ge
 Reply latency under load is mostly queue wait: hundreds of messages arrive within a second and
 one worker drains them at ~80–100 jobs/s; more worker processes scale this linearly.
 
-With the real LLM (Gemini free tier) one reply takes **~1–2 s** for small talk and
-**~1.5–3.5 s** when the agent calls a tool (KB search, booking), measured with
-single messages. Live latency percentiles: `GET /admin/api/metrics`.
+With the real LLM an answer is ready in a few seconds; the bot then shows "typing" for 2–9 seconds.
 
 ## Tests and quality
-- **104 tests** (pytest + pytest-asyncio + httpx), run against a real PostgreSQL + pgvector
-  database migrated by Alembic; LLM, WhatsApp and Redis are fakes — no network in tests.
-- Covers: signature check, dedupe under concurrency, retries/backoff, Gemini/OpenAI request
-  shapes, agent tool loop, Arabic RAG, slots/booking/cancel, concurrent double-booking,
-  handoff, JWT auth + tenant isolation, dashboard, rate limits, token caps, WhatsApp login.
-- `ruff` + `mypy --strict`; GitHub Actions runs lint + tests on every push.
+**93 tests** run against a real PostgreSQL + pgvector database migrated by Alembic. The LLM,
+WhatsApp and Redis are fakes, so tests need no network. They cover signatures, the chat gate, ban
+protection, duplicates under concurrency, retries, the agent's tool loop, search and limits.
+GitHub Actions runs lint and tests on every push.
 
 ## Project layout
 ```
 app/
-  api/          webhook, admin JSON API, HTMX dashboard, metrics, health
-  whatsapp/     signature check, event parser, WAHA client (+ fake)
-  llm/          LLMClient interface: Gemini, OpenAI, offline/scripted fakes, retry
-  agent/        prompt, agent loop, tools (search_kb, booking, handoff)
-  rag/          loaders (PDF/DOCX/TXT/URL), chunking, cached embeddings, search
-  booking/      slots, book (exclusion constraint), cancel
-  admin/        auth (bcrypt + JWT), queries/actions
-  worker/       ARQ worker settings, jobs
+  api/          webhook, health
+  whatsapp/     signature, event parser, chat gate, send guard, WAHA client (+ fake)
+  agent/        prompt, agent loop, tools (search_kb, notify_owner)
+  llm/          LLMClient interface: Gemini, OpenAI, offline/scripted fakes
+  rag/          chunking, cached embeddings, search
+  worker/       ARQ worker
   pipeline.py   one incoming message, end to end
-migrations/     Alembic (async)
-scripts/        whatsapp_login, setup_business, ingest, create_admin, check_config, loadtest
-docs/           SPEC, PROGRESS, decisions/, DEPLOY, MANUAL_STEPS, screenshots
+data/           profile.json, knowledge.md: what the bot knows
+migrations/     Alembic
+scripts/        whatsapp_login, load_profile, check_config, loadtest
 ```
 
-## Deploy
-Single VPS with Docker Compose and Caddy (automatic HTTPS): [`docs/DEPLOY.md`](docs/DEPLOY.md).
-
-![Inbox](docs/screenshots/inbox.png)
-
-## Privacy note
-The default LLM is the Gemini **free tier**, where Google may use the data to improve its
-products. Use only fictional data with it (the example clinic is fictional); use a paid
-tier or another provider for real customers.
+## Privacy
+Messages in an open chat are stored in the local database and sent to the LLM provider. On the
+Gemini free tier Google may use them to improve its products.

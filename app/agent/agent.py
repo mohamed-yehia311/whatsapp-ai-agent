@@ -7,18 +7,21 @@ from collections.abc import Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.prompts import build_system_prompt, detect_language
+from app.agent.prompts import build_system_prompt
 from app.agent.tools import ToolContext, ToolRegistry
-from app.booking.service import format_price, list_services
 from app.config import Settings
 from app.db.models import Message
+from app.language import detect_language
 from app.llm.base import ChatMessage, LLMClient, LLMError
 from app.pipeline import TurnContext
+from app.profile import Profile
 
 logger = logging.getLogger(__name__)
 
-LLM_ERROR_REPLY = "عذرًا، عندي مشكلة مؤقتة في الرد الآن. من فضلك حاول مرة أخرى بعد قليل 🙏"
-GAVE_UP_REPLY = "عذرًا، لم أستطع إكمال طلبك. هل تحب أن أحولك لأحد الموظفين؟"
+LLM_ERROR_REPLY = (
+    "عندي مشكلة مؤقتة، جرب تاني بعد شوية 🙏\nI have a temporary problem, please try again soon."
+)
+GAVE_UP_REPLY = "ممكن تعيد سؤالك بصيغة تانية؟\nCould you ask that in a different way?"
 
 
 def history_to_chat(history: list[Message]) -> list[ChatMessage]:
@@ -32,27 +35,17 @@ def history_to_chat(history: list[Message]) -> list[ChatMessage]:
     return msgs
 
 
-async def services_context(session: AsyncSession, business_id: int) -> str:
-    services = await list_services(session, business_id)
-    if not services:
-        return "No bookable services are configured: offer a staff member for bookings."
-    lines = [
-        f"{s.id}: {s.name} ({s.duration_min} min"
-        + (f", {format_price(s.price)} EGP)" if s.price is not None else ")")
-        for s in services
-    ]
-    return "Bookable services (service_id: name):\n" + "\n".join(lines)
-
-
 class AgentResponder:
     def __init__(
         self,
         llm: LLMClient,
         settings: Settings,
+        profile: Profile,
         tools: Callable[[], ToolRegistry] | ToolRegistry | None = None,
     ) -> None:
         self.llm = llm
         self.settings = settings
+        self.profile = profile
         self._tools = tools or ToolRegistry()
 
     def _registry(self) -> ToolRegistry:
@@ -65,18 +58,14 @@ class AgentResponder:
             session=session,
             settings=self.settings,
             llm=self.llm,
-            business=ctx.business,
             customer=ctx.customer,
             conversation=conv,
         )
-        extra = ""
-        if "list_available_slots" in registry.names():
-            extra = await services_context(session, ctx.business.id)
         system = build_system_prompt(
-            ctx.business,
+            self.profile,
             registry.names(),
-            extra,
-            customer_language=detect_language(ctx.inbound.text),
+            phone=self.settings.owner_phone,
+            language=detect_language(ctx.inbound.text),
         )
         messages = history_to_chat(ctx.history)
         specs = registry.specs() or None

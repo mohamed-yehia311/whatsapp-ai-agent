@@ -14,7 +14,8 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.config import get_settings, secret
 from app.queue import JobQueue
-from app.whatsapp.parser import parse_webhook
+from app.whatsapp.gate import ChatGate
+from app.whatsapp.parser import owner_replied_in, parse_webhook, sender_ids
 from app.whatsapp.signature import SIGNATURE_HEADER, verify_signature
 
 router = APIRouter(tags=["webhook"])
@@ -39,6 +40,11 @@ async def receive_webhook(request: Request) -> dict[str, Any]:
     if not isinstance(event, dict):
         raise HTTPException(status_code=400, detail="invalid payload")
 
+    gate: ChatGate = request.app.state.gate
+    if chat_ids := owner_replied_in(event):
+        if await gate.close_chat(chat_ids):
+            logger.info("the owner took over a chat")
+        return {"status": "ignored"}
     msg = parse_webhook(event)
     if msg is None:
         return {"status": "ignored"}
@@ -47,11 +53,18 @@ async def receive_webhook(request: Request) -> dict[str, Any]:
         # After a long disconnect WhatsApp delivers the backlog: do not answer old chats.
         logger.info("old message ignored", extra={"wa_message_id": msg.wa_message_id})
         return {"status": "ignored"}
+    ids = sender_ids(event)
+    verdict = await gate.check(ids, msg.text, simulated=msg.simulated)
+    if verdict in ("ignore", "stop"):
+        return {"status": "ignored"}
+    msg.starts_chat = verdict == "start"
     msg.received_at = now
     queue: JobQueue = request.app.state.queue
     try:
         enqueued = await queue.enqueue_incoming(msg)
     except Exception as exc:
+        if msg.starts_chat:  # the retry must start the chat again
+            await gate.close_chat(ids)
         # Non-200 makes WAHA retry delivery later; duplicates are dropped by the worker.
         logger.exception("enqueue failed", extra={"wa_message_id": msg.wa_message_id})
         raise HTTPException(status_code=503, detail="queue unavailable") from exc

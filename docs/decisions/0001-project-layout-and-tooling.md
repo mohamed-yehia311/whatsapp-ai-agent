@@ -6,8 +6,8 @@ Portfolio backend that must be easy to run, test and read. The project brief fix
 
 ## Decision
 - One Python package `app/` split by concern: `api/` (HTTP), `db/` (models, session),
-  `whatsapp/`, `llm/`, `rag/`, `booking/`, `agent/`, `worker/`, `admin/`.
-  `scripts/` holds CLIs (WhatsApp login, business setup, load test).
+  `whatsapp/`, `llm/`, `rag/`, `agent/`, `worker/`.
+  `scripts/` holds CLIs (WhatsApp login, knowledge loading, load test).
 - `pyproject.toml` is the single source for dependencies and tool config.
 - Tests run against a **real PostgreSQL + pgvector** (`agent_test` database), migrated with
   Alembic once per test session and truncated after each test. External services (LLM,

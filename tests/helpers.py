@@ -21,6 +21,7 @@ def incoming(
     wa_message_id: str | None = None,
     simulated: bool = False,
     msg_type: str = "text",
+    starts_chat: bool = False,
 ) -> IncomingMessage:
     return IncomingMessage(
         wa_message_id=wa_message_id or f"MSG.TEST.{next(_counter)}",
@@ -30,6 +31,7 @@ def incoming(
         text=text,
         profile_name="Test",
         simulated=simulated,
+        starts_chat=starts_chat,
     )
 
 

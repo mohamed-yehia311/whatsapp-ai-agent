@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     llm_max_retries: int = 5
     llm_max_output_tokens: int = 1024
     agent_max_steps: int = 4
-    kb_top_k: int = 4
+    kb_top_k: int = 5
     kb_min_score: float = 0.0  # let the model judge relevance; raise to filter
     history_messages: int = 10
 
@@ -55,18 +55,19 @@ class Settings(BaseSettings):
     waha_hmac_key: SecretStr | None = None
     waha_session: str = "default"
     waha_max_retries: int = 4
+    # Protection against bans: keep these low (see docs/decisions/0014).
+    max_messages_per_day: int = 150
+    max_new_chats_per_day: int = 20
     waha_max_message_age_s: int = 3600  # older messages (backlog after a disconnect) are ignored
-
-    # --- Admin --------------------------------------------------------------
-    jwt_secret: SecretStr | None = None
-    jwt_ttl_minutes: int = 12 * 60
 
     # --- Hardening ----------------------------------------------------------
     rate_limit_per_minute: int = 10
     conversation_token_cap: int = 60_000
 
-    # Digits, optional: this WhatsApp number is told when a customer asks for a person.
-    owner_whatsapp_number: str = ""
+    chat_active_hours: int = 12  # after this long without messages the keyword is needed again
+
+    # Digits. Shared with people who ask for it, and receives the "someone is waiting" notes.
+    owner_phone: str = ""
 
     @property
     def llm_ready(self) -> bool:
@@ -95,8 +96,8 @@ def missing_config_warnings(settings: Settings) -> list[str]:
             "WAHA_HMAC_KEY not set: webhook signatures are NOT verified (dev only; "
             "POST /webhook is rejected in prod)."
         )
-    if settings.jwt_secret is None:
-        warnings.append("JWT_SECRET not set: admin login is disabled.")
+    if not settings.owner_phone:
+        warnings.append("OWNER_PHONE not set: nobody is notified about interested people.")
     return warnings
 
 

@@ -1,11 +1,19 @@
+import asyncio
 import json
+from typing import Any
 
 import httpx
 import pytest
 
 from app.config import Settings
 from app.retry import RetryableError, backoff_delay, retry_async
-from app.whatsapp.client import WahaClient, WhatsAppError, build_whatsapp_sender
+from app.whatsapp.client import (
+    WahaClient,
+    WhatsAppError,
+    build_whatsapp_sender,
+    typing_seconds,
+)
+from app.whatsapp.guard import SendGuard
 
 
 def _settings(**kw: object) -> Settings:
@@ -19,8 +27,20 @@ def _settings(**kw: object) -> Settings:
     return Settings(_env_file=None, **base)  # type: ignore[arg-type]
 
 
-def _client(handler: httpx.MockTransport) -> WahaClient:
-    return WahaClient(_settings(), http=httpx.AsyncClient(transport=handler), base_delay=0)
+async def _no_wait(_: float) -> None: ...
+
+
+def _client(handler: httpx.MockTransport, **kw: Any) -> WahaClient:
+    """Read receipts and typing always succeed; `handler` answers sendText."""
+
+    def route(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/api/sendText":
+            return httpx.Response(200)
+        return handler.handler(request)  # type: ignore[return-value]
+
+    kw.setdefault("sleep", _no_wait)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(route))
+    return WahaClient(_settings(), http=http, base_delay=0, **kw)
 
 
 @pytest.mark.parametrize(
@@ -131,3 +151,62 @@ async def test_retry_honours_retry_after() -> None:
 
     assert await retry_async(flaky, retries=2, base_delay=0.01, sleep=fake_sleep) == "ok"
     assert delays and delays[0] >= 3
+
+
+async def test_writes_like_a_person_one_message_at_a_time() -> None:
+    steps: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        steps.append(request.url.path.removeprefix("/api/"))
+        return httpx.Response(200, json={"id": "x"})
+
+    async def sleep(seconds: float) -> None:
+        steps.append("wait")
+        await asyncio.sleep(0)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    client = WahaClient(_settings(), http=http, sleep=sleep)
+    await asyncio.gather(client.send_text("1", "a"), client.send_text("2", "b"))
+    assert steps == ["sendSeen", "startTyping", "wait", "stopTyping", "sendText"] * 2
+
+
+def test_typing_time_grows_with_the_text_and_varies() -> None:
+    short, long = [typing_seconds("ok") for _ in range(20)], typing_seconds("x" * 1000)
+    assert len(set(short)) > 1 and max(short) < 3 < long < 10
+
+
+async def test_failed_typing_indicator_does_not_block_the_reply() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/api/sendText":
+            raise httpx.ConnectError("no")
+        return httpx.Response(200, json={"id": "sent"})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    result = await WahaClient(_settings(), http=http, sleep=_no_wait).send_text("1", "a")
+    assert result.wa_message_id == "sent"
+
+
+async def test_daily_message_limit(guard: SendGuard) -> None:
+    sent = httpx.MockTransport(lambda _: httpx.Response(200, json={"id": "x"}))
+    client = _client(sent, guard=guard)
+    for _ in range(5):
+        await client.send_text("1", "a")
+    with pytest.raises(WhatsAppError, match="daily message limit"):
+        await client.send_text("1", "a")
+
+
+@pytest.mark.parametrize("code", [463, 475])
+async def test_first_restriction_pauses_everything(guard: SendGuard, code: int) -> None:
+    calls = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(500, json={"message": f"server returned error {code}"})
+
+    client = _client(httpx.MockTransport(handle), guard=guard)
+    with pytest.raises(WhatsAppError):
+        await client.send_text("1", "a")
+    with pytest.raises(WhatsAppError, match="paused"):
+        await client.send_text("2", "b")
+    assert calls == 1 and await guard.paused()

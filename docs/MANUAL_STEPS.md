@@ -1,47 +1,40 @@
-# Connect your WhatsApp number (only you can do these steps)
+# Using the bot
 
-## 1. Get a number for the bot
-Use a **spare SIM or eSIM**, not your personal number: WAHA is not an official WhatsApp product,
-and WhatsApp may ban a number that uses it. Internet (VoIP) numbers usually cannot be registered.
+## Start
+1. `make whatsapp`. If the number is not linked yet, scan the QR code: **WhatsApp → Linked devices
+   → Link a device**.
+2. From another phone, send `portfolio` to your number. The bot introduces itself and answers.
 
-1. Put the SIM in a phone and install **WhatsApp Business** (or WhatsApp).
-2. Register the number and set the profile name and picture.
+## How it behaves on your number
+| Situation | What the bot does |
+|---|---|
+| A normal message from anybody | Nothing. It is not stored and not sent to the AI |
+| A message with `portfolio` or `بورتفوليو` | Starts answering in that chat |
+| The person writes `stop` or `وقف` | Stops |
+| **You** write in that chat | Stops, you take over |
+| 12 hours without messages | Stops, the keyword is needed again |
+| Somebody offers a job or wants to talk to you | Sends you a note on `OWNER_PHONE` |
 
-Keep that phone: WhatsApp unlinks the bot if the phone stays offline for about 14 days.
+## The link for recruiters
+Put this in your resume, LinkedIn and GitHub (replace the number with the bot's number):
+`https://wa.me/2010XXXXXXXX?text=Hi%20Mohamed%2C%20show%20me%20your%20portfolio`
 
-## 2. Link it to the bot
-1. In the project folder run `make whatsapp`. The first run creates `WAHA_API_KEY` and
-   `WAHA_HMAC_KEY` in your `.env`, starts everything and prints a QR code.
-2. On the bot's phone: **WhatsApp → Linked devices → Link a device**, scan the newest QR code.
-3. The terminal prints `Connected as +20…`.
-4. Send a message to that number **from another phone**. The bot answers.
+## Change what it knows
+Edit `data/profile.json` (main facts, keywords, introduction) and `data/knowledge.md` (projects,
+skills), then run `make up`.
 
-You scan once. After a restart (`make up`, a reboot) it reconnects by itself. `make down` stops
-the bot; `make whatsapp` starts it again without a new code.
-
-## 3. Make it your business
-1. Edit `data/business.json` (name, opening hours, services and prices) and `data/knowledge.md`
-   (address, FAQ, policies). The files in the repo describe an example dental clinic.
-2. Run `make setup-business`. Run it again after every change.
-3. Optional: put your own number in `.env` as `OWNER_WHATSAPP_NUMBER=2010…`, then run
-   `make up && make setup-business`. The bot messages you when a customer asks for a person.
-
-## 4. Dashboard
-`make create-admin EMAIL=you@example.com PASSWORD='your own long password'`, then open
-http://localhost:8000/admin. Reply to customers there: if you reply from the phone, the bot does
-not know and keeps answering.
+## Protect your number from a ban
+The code already does its part (decision 0014). You should:
+- Let people write first. Never use the bot for bulk messages, groups or advertising.
+- Keep a real name and profile picture, and use WhatsApp normally on the phone.
+- Do not link and unlink again and again, and do not run the bot in two places.
+- If WhatsApp shows a warning: `make down`, wait some days, do not link again before that.
+- Ask people to save your number: contacts are much less likely to report you.
+- Best protection: move the bot to a separate SIM, so your personal number is never at risk.
 
 ## If something does not work
 | Problem | What to do |
 |---|---|
-| No reply | `make check-config`, then `make logs` |
-| The QR code expired | Scan the newest one in the terminal, or run `make whatsapp` again |
-| `session status is SCAN_QR_CODE` | The phone was unlinked: run `make whatsapp` and scan again |
-| The bot stays silent for one customer | That chat was handed to a person: dashboard → **Return to bot** |
-| WhatsApp shows a warning or restriction | Stop the bot (`make down`) and wait. Do not link again and again |
-
-To lower the ban risk: let customers write first, never send bulk messages, and use the number
-normally for a few days before linking it.
-
-## Keep it online
-The bot answers only while the computer runs. For 24/7, use a server: `docs/DEPLOY.md`.
+| No reply | Did the message contain the keyword? Then `make check-config` and `make logs` |
+| `session status is SCAN_QR_CODE` | The phone was unlinked: `make whatsapp`, scan again |
+| `paused after a WhatsApp restriction` in the logs | Leave it. It continues after 24 hours |

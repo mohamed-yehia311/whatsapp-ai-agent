@@ -1,4 +1,4 @@
-"""Persistence helpers for businesses, customers, conversations and messages."""
+"""Persistence helpers for customers, conversations and messages."""
 
 from __future__ import annotations
 
@@ -6,34 +6,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Business, Conversation, Customer, Message
-
-
-async def resolve_business(session: AsyncSession, wa_session: str) -> Business:
-    """Business answering on this WhatsApp session; else the oldest business; else create one.
-
-    Creation uses INSERT .. ON CONFLICT DO NOTHING so concurrent first messages are safe.
-    """
-    key = wa_session or "default"
-    found = await session.scalar(select(Business).where(Business.wa_session == key))
-    if found:
-        return found
-    oldest = await session.scalar(select(Business).order_by(Business.id).limit(1))
-    if oldest:
-        return oldest
-    await session.execute(
-        pg_insert(Business)
-        .values(name="My Business", wa_session=key, settings={})
-        .on_conflict_do_nothing(index_elements=["wa_session"])
-    )
-    created = await session.scalar(select(Business).where(Business.wa_session == key))
-    assert created is not None
-    return created
+from app.db.models import Conversation, Customer, Message
 
 
 async def upsert_customer(
     session: AsyncSession,
-    business_id: int,
     wa_id: str,
     name: str | None,
     *,
@@ -41,9 +18,9 @@ async def upsert_customer(
 ) -> Customer:
     stmt = (
         pg_insert(Customer)
-        .values(business_id=business_id, wa_id=wa_id, name=name, simulated=simulated)
+        .values(wa_id=wa_id, name=name, simulated=simulated)
         .on_conflict_do_update(
-            constraint="uq_customers_business_wa",
+            index_elements=["wa_id"],
             set_={"name": func.coalesce(pg_insert(Customer).excluded.name, Customer.name)},
         )
         .returning(Customer.id)
@@ -55,13 +32,19 @@ async def upsert_customer(
 
 
 async def open_conversation(
-    session: AsyncSession, business_id: int, customer_id: int
+    session: AsyncSession, customer_id: int, *, fresh: bool = False
 ) -> Conversation:
-    """Latest non-closed conversation for the customer, or a new one.
+    """Latest non-closed conversation for the customer, or a new one (`fresh` forces a new one).
 
     Safe under concurrency because `upsert_customer` (ON CONFLICT DO UPDATE) row-locks the
     customer for the rest of the transaction; a partial UNIQUE index backs this up.
     """
+    if fresh:
+        await session.execute(
+            update(Conversation)
+            .where(Conversation.customer_id == customer_id, Conversation.status != "closed")
+            .values(status="closed")
+        )
     conv = await session.scalar(
         select(Conversation)
         .where(Conversation.customer_id == customer_id, Conversation.status != "closed")
@@ -70,7 +53,7 @@ async def open_conversation(
     )
     if conv:
         return conv
-    conv = Conversation(business_id=business_id, customer_id=customer_id, status="bot")
+    conv = Conversation(customer_id=customer_id, status="bot")
     session.add(conv)
     await session.flush()
     return conv

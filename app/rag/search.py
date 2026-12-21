@@ -1,4 +1,4 @@
-"""Semantic search over a business's knowledge base (pgvector cosine distance)."""
+"""Semantic search over the knowledge base (pgvector cosine distance)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ async def search_kb(
     llm: LLMClient,
     settings: Settings,
     *,
-    business_id: int,
     query: str,
     k: int | None = None,
 ) -> list[SearchHit]:
@@ -37,7 +36,6 @@ async def search_kb(
     rows = await session.execute(
         select(KbChunk.content, KbDocument.title, KbDocument.source, distance)
         .join(KbDocument, KbDocument.id == KbChunk.document_id)
-        .where(KbChunk.business_id == business_id)
         .order_by(distance)
         .limit(k or settings.kb_top_k)
     )

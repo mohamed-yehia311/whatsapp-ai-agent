@@ -1,4 +1,5 @@
-# Production on a single VPS: Caddy (HTTPS) -> api; worker; waha (WhatsApp); postgres; redis.
+# Production on a single VPS: api; worker; waha (WhatsApp); postgres; redis.
+# Nothing is reachable from the internet: WAHA connects out to WhatsApp, no port is needed.
 # Usage: docker compose -f docker-compose.prod.yml up -d --build   (see docs/DEPLOY.md)
 x-app: &app
   build: .
@@ -19,25 +20,12 @@ x-app: &app
     options: { max-size: "20m", max-file: "5" }
 
 services:
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on: [api]
-
   api:
     <<: *app
     command: >
       sh -c "alembic upgrade head &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers
-             --forwarded-allow-ips='*'"
-    expose: ["8000"]
+             (python -m scripts.load_profile || echo 'WARNING: knowledge not updated') &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
@@ -60,7 +48,7 @@ services:
       WHATSAPP_API_KEY_EXCLUDE_PATH: ping
       WHATSAPP_DEFAULT_ENGINE: GOWS
       WHATSAPP_HOOK_URL: http://api:8000/webhook
-      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_EVENTS: message.any
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_KEY:?set WAHA_HMAC_KEY in .env}
       WHATSAPP_HOOK_RETRIES_POLICY: exponential
       WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: 2
@@ -112,5 +100,3 @@ volumes:
   pgdata:
   redisdata:
   waha_sessions:
-  caddy_data:
-  caddy_config:

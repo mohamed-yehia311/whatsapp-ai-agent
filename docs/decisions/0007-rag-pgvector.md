@@ -1,12 +1,12 @@
 # 0007 — Knowledge base: chunking, embeddings, pgvector HNSW
 
 ## Context
-The agent must answer only from the business's own documents (PDF, DOCX, text, web pages),
+The agent must answer only from the owner's own notes (`data/knowledge.md`),
 mostly Arabic, on the Gemini free tier.
 
 ## Decision
 - **One database**: chunks + embeddings live in Postgres (`kb_chunks.embedding vector(768)`),
-  next to the business data. No separate vector DB to run, back up or keep in sync.
+  next to the other data. No separate vector DB to run, back up or keep in sync.
 - **Chunking** (`app/rag/chunking.py`): split by headings → paragraphs → sentences
   (`. ! ? ؟ ۔`), pack to ~600 characters with ~100 characters of overlap. The section heading
   is repeated at the top of every chunk ("الخدمات والأسعار\n…"), so a chunk keeps its topic.
@@ -15,8 +15,7 @@ mostly Arabic, on the Gemini free tier.
 - **Embeddings**: `gemini-embedding-2` with `outputDimensionality=768` (task types
   RETRIEVAL_DOCUMENT / RETRIEVAL_QUERY). 768 instead of 3072: 4× less storage and index
   memory, and pgvector's HNSW index supports at most 2000 dimensions.
-- **Index**: HNSW with `vector_cosine_ops`; query `ORDER BY embedding <=> :q LIMIT k` filtered
-  by `business_id` (denormalized onto chunks to avoid a join in the hot path).
+- **Index**: HNSW with `vector_cosine_ops`; query `ORDER BY embedding <=> :q LIMIT k`.
 - **Embedding cache** table keyed by `sha256(provider:model:dim:task:text)`: re-ingesting a
   document or repeated customer questions cost zero API calls (free-tier quota).
 - Re-ingesting the same `source` replaces the old document (delete + insert in one transaction).
@@ -26,9 +25,8 @@ mostly Arabic, on the Gemini free tier.
 ## Trade-offs
 - HNSW vs IVFFlat: HNSW has better recall without training/`lists` tuning and works on an
   empty table; it uses more memory and slower inserts (irrelevant at KB sizes).
-- Filtering after an approximate index scan can return fewer than k rows when one business
-  has a tiny share of a huge table; for many tenants use pgvector ≥0.8
-  `hnsw.iterative_scan` or a partial index per business.
+- The main facts (`data/profile.json`) are always in the prompt. With search alone, a general
+  question once got the wrong technology for a project: the model answered without searching.
 - Changing `EMBEDDING_DIM` or the embedding model needs a migration and re-ingest
   (the cache key includes the model, so old cache entries are simply not reused).
 - Tests use deterministic hashed bag-of-words embeddings: they check plumbing and ranking on

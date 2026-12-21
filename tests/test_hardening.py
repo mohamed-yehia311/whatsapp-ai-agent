@@ -1,10 +1,8 @@
 from fakeredis import FakeAsyncRedis
-from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.admin.auth import hash_password
-from app.db.models import AdminUser, Business, Conversation, Message
+from app.db.models import Conversation
 from app.pipeline import COST_CAP_REPLY, RATE_LIMITED_REPLY, PipelineDeps, handle_incoming
 from app.ratelimit import RedisCounter
 from app.whatsapp.client import FakeWhatsAppClient
@@ -38,14 +36,11 @@ async def test_rate_limiter_failure_does_not_block_replies(deps: PipelineDeps) -
         async def hit(self, key: str, window_s: int, amount: int = 1) -> int:
             raise ConnectionError("redis down")
 
-        async def get(self, key: str, window_s: int) -> int:
-            return 0
-
     deps.counter = Broken()
     assert await handle_incoming(incoming("x"), deps) == "replied"
 
 
-async def test_token_cap_hands_off_to_human(
+async def test_token_cap_stops_using_the_llm(
     deps: PipelineDeps, fake_sender: FakeWhatsAppClient, session: AsyncSession
 ) -> None:
     await handle_incoming(incoming("first"), deps)
@@ -53,41 +48,3 @@ async def test_token_cap_hands_off_to_human(
     await session.commit()
     assert await handle_incoming(incoming("second"), deps) == "replied"
     assert fake_sender.sent[-1][1] == COST_CAP_REPLY
-    conv = await session.scalar(select(Conversation).execution_options(populate_existing=True))
-    assert (
-        conv is not None and conv.status == "human" and "token cap" in (conv.handoff_reason or "")
-    )
-
-
-async def test_metrics_endpoint(
-    client: AsyncClient, deps: PipelineDeps, session: AsyncSession
-) -> None:
-    for i in range(4):
-        await handle_incoming(incoming(f"q{i}"), deps)
-    biz = await session.scalar(select(Business))
-    assert biz is not None
-    session.add(
-        AdminUser(business_id=biz.id, email="m@x.test", password_hash=hash_password("pw-123456789"))
-    )
-    await session.execute(update(Message).where(Message.direction == "out").values(latency_ms=100))
-    await session.commit()
-    assert (await client.get("/admin/api/metrics")).status_code == 401
-    tok = (
-        await client.post(
-            "/admin/api/login", json={"email": "m@x.test", "password": "pw-123456789"}
-        )
-    ).json()
-    resp = await client.get(
-        "/admin/api/metrics", headers={"Authorization": f"Bearer {tok['access_token']}"}
-    )
-    data = resp.json()
-    assert data["last_hour"]["inbound_messages"] == 4 and data["last_hour"]["bot_replies"] == 4
-    assert data["last_hour"]["reply_latency_ms"]["p50"] == 100
-    assert data["last_5_min"]["jobs_per_min"] == 0.8
-    assert data["totals"]["conversations"] == 1
-
-
-async def test_request_id_header(client: AsyncClient) -> None:
-    resp = await client.get("/health", headers={"x-request-id": "abc123"})
-    assert resp.headers["x-request-id"] == "abc123"
-    assert len((await client.get("/health")).headers["x-request-id"]) == 16

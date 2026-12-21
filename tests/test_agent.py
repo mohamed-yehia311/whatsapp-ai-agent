@@ -10,11 +10,12 @@ from app.db.models import Conversation, Message
 from app.llm.base import ChatMessage, LLMError, LLMResponse, ToolCall, ToolSpec
 from app.llm.fake import ScriptedLLM
 from app.pipeline import PipelineDeps, handle_incoming
+from app.profile import load_profile
 from tests.helpers import incoming
 
 
 def _agent(llm: Any, tools: ToolRegistry | None = None) -> AgentResponder:
-    return AgentResponder(llm, get_settings(), tools=tools)
+    return AgentResponder(llm, get_settings(), load_profile(), tools=tools)
 
 
 async def test_agent_reply_uses_history_and_counts_tokens(
@@ -31,7 +32,7 @@ async def test_agent_reply_uses_history_and_counts_tokens(
     await handle_incoming(incoming("امتى بتفتحوا؟"), deps)
 
     system, msgs, tools = llm.calls[1]
-    assert "WhatsApp customer-service assistant" in system
+    assert "AI version of Mohamed Yehia" in system and "+201000000099" in system
     assert [(m.role, m.content) for m in msgs] == [
         ("user", "السلام عليكم"),
         ("assistant", "أهلاً بك!"),
@@ -134,7 +135,7 @@ async def _run_agent(agent: AgentResponder) -> str | None:
 
 
 def test_detect_language() -> None:
-    from app.agent.prompts import detect_language
+    from app.language import detect_language
 
     assert detect_language("Can I speak to a person?") == "English"
     assert detect_language("عايز أكلم حد") == "Arabic"

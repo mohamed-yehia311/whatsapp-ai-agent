@@ -8,11 +8,11 @@ webhook URL or a list of allowed recipients.
 Run [WAHA](https://waha.devlike.pro) (self-hosted HTTP API for WhatsApp, GOWS engine) as one more
 container. It acts as a *linked device* of the phone, posts incoming messages to `/webhook` and
 sends replies through `POST /api/sendText`.
-- **Private network only.** WAHA publishes no port and Caddy answers 404 for `/webhook`, so
+- **Private network only.** WAHA publishes no port and the API listens on localhost only, so
   neither side can be reached from the internet. Both directions still authenticate: an API key
   to WAHA, HMAC-SHA512 of the raw body to us.
 - **Customer id = chat id.** WhatsApp often hides the phone number and sends `<id>@lid`. That id
-  is stored as is and replies go back to it; the dashboard shows "hidden number".
+  is stored as is and replies go back to it.
 - **What is ignored:** groups, statuses, channels, our own messages, and messages older than one
   hour (after a disconnect WhatsApp delivers the backlog; answering yesterday's question is odd).
 - **Careful retries.** Only failures where nothing was sent are retried (connection refused, 429,

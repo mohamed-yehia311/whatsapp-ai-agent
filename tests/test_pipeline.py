@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Conversation, Customer, Message
 from app.pipeline import UNSUPPORTED_TYPE_REPLY, PipelineDeps, handle_incoming
+from app.profile import load_profile
 from app.whatsapp.client import FakeWhatsAppClient, SendResult, WhatsAppError
 from app.worker.main import process_incoming_message
 from tests.helpers import incoming
@@ -91,3 +92,18 @@ async def test_send_failure_is_recorded(deps: PipelineDeps, session: AsyncSessio
 async def test_worker_task_entrypoint(deps: PipelineDeps) -> None:
     payload = incoming("from arq").model_dump(mode="json")
     assert await process_incoming_message({"deps": deps}, payload) == "replied"
+
+
+async def test_every_new_chat_says_it_is_an_ai_and_starts_fresh(
+    deps: PipelineDeps, fake_sender: FakeWhatsAppClient, session: AsyncSession
+) -> None:
+    deps.profile = load_profile()
+    await handle_incoming(incoming("portfolio please", starts_chat=True), deps)
+    await handle_incoming(incoming("and Docker?"), deps)
+    await handle_incoming(incoming("بورتفوليو", starts_chat=True), deps)
+    replies = [body for _, body in fake_sender.sent]
+    assert "AI version" in replies[0]
+    assert "AI version" not in replies[1]
+    assert "بالذكاء الاصطناعي" in replies[2]
+    statuses = (await session.scalars(select(Conversation.status).order_by(Conversation.id))).all()
+    assert statuses == ["closed", "bot"]

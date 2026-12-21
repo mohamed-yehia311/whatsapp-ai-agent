@@ -1,45 +1,7 @@
-import json
-from pathlib import Path
-
 import httpx
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
-from app.db.models import Business, KbChunk, Service
-from scripts.setup_business import DATA, setup
 from scripts.whatsapp_login import LoginError, WahaSession, login
-
-
-async def test_setup_business_is_idempotent_and_reuses_the_existing_business(
-    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    session.add(Business(name="old", wa_session="other-number", settings={"extra": 1}))
-    await session.commit()
-    monkeypatch.setattr(get_settings(), "owner_whatsapp_number", "+20 100")
-    first = await setup()
-    assert await setup() == first
-    session.expire_all()
-    [biz] = (await session.scalars(select(Business))).all()
-    assert biz.wa_session == get_settings().waha_session
-    assert biz.settings["opening_hours"]["fri"] == []
-    assert biz.settings["extra"] == 1 and biz.settings["owner_wa_id"] == "20100"
-    assert await session.scalar(select(func.count()).select_from(Service)) == 6
-    assert (await session.scalar(select(func.count()).select_from(KbChunk)) or 0) > 3
-
-
-async def test_services_removed_from_the_file_are_deactivated(
-    session: AsyncSession, tmp_path: Path
-) -> None:
-    await setup()
-    config = json.loads((DATA / "business.json").read_text())
-    config["services"] = config["services"][:1]
-    (tmp_path / "business.json").write_text(json.dumps(config))
-    (tmp_path / "knowledge.md").write_text("# معلومات\nمحل ورد.")
-    await setup(tmp_path)
-    active = (await session.scalars(select(Service.name).where(Service.active))).all()
-    assert active == [config["services"][0]["name"]]
 
 
 def _waha(statuses: list[str], calls: list[str]) -> httpx.AsyncClient:

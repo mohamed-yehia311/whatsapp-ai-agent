@@ -31,7 +31,7 @@ Other choices made here:
   sender, so a load test never messages a real phone.
 
 ## Trade-offs
-- At-most-once can lose a reply if the worker dies mid-job; logs and the admin view show an
+- At-most-once can lose a reply if the worker dies mid-job; the logs and the database show an
   inbound message without a reply.
 - Holding a DB transaction during the LLM call keeps a connection busy for seconds; fine at
-  small-business scale (pool of 10–20), revisit if traffic grows.
+  this scale (pool of 10–20), revisit if traffic grows.

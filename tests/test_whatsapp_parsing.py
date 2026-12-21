@@ -102,7 +102,7 @@ def test_unreadable_content_has_no_text(payload: dict[str, Any], msg_type: str) 
         _event(**{"from": "1203630@newsletter"}),
         _event(body=""),
         _event(id=None),
-        {**_event(), "event": "message.any"},
+        {**_event(), "event": "message.reaction"},
         {"event": "message"},
         {},
     ],

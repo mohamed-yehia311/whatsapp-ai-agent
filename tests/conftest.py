@@ -22,11 +22,12 @@ os.environ["LLM_PROVIDER"] = "fake"
 os.environ["WAHA_API_KEY"] = "test-waha-key"
 os.environ["WAHA_HMAC_KEY"] = "test-hmac-key"
 os.environ["WAHA_SESSION"] = "test-session"
-os.environ["JWT_SECRET"] = "test-jwt-secret-with-enough-length-0123456789"
+os.environ["OWNER_PHONE"] = "201000000099"
 os.environ["LOG_JSON"] = "false"
 
 import asyncpg
 import pytest
+from fakeredis import FakeAsyncRedis
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +38,8 @@ from app.db.session import dispose_engine, get_sessionmaker
 from app.pipeline import EchoResponder, PipelineDeps
 from app.queue import InMemoryJobQueue
 from app.whatsapp.client import FakeWhatsAppClient
+from app.whatsapp.gate import ChatGate
+from app.whatsapp.guard import SendGuard
 
 reset_settings_cache()
 
@@ -89,13 +92,25 @@ def queue() -> InMemoryJobQueue:
 
 
 @pytest.fixture
-async def client(
-    queue: InMemoryJobQueue, fake_sender: FakeWhatsAppClient
-) -> AsyncIterator[AsyncClient]:
-    from app.llm.fake import ScriptedLLM
+def redis() -> FakeAsyncRedis:
+    return FakeAsyncRedis()
+
+
+@pytest.fixture
+def guard(redis: FakeAsyncRedis) -> SendGuard:
+    return SendGuard(redis, max_per_day=5, max_new_chats_per_day=3)
+
+
+@pytest.fixture
+def gate(redis: FakeAsyncRedis, guard: SendGuard) -> ChatGate:
+    return ChatGate(redis, ["portfolio", "بورتفوليو"], active_s=3600, guard=guard)
+
+
+@pytest.fixture
+async def client(queue: InMemoryJobQueue, gate: ChatGate) -> AsyncIterator[AsyncClient]:
     from app.main import create_app
 
-    app = create_app(queue=queue, sender=fake_sender, llm=ScriptedLLM())
+    app = create_app(queue=queue, gate=gate)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
 

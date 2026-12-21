@@ -30,12 +30,11 @@ from app.db.session import dispose_engine, get_sessionmaker
 from app.whatsapp.parser import build_text_event
 from app.whatsapp.signature import SIGNATURE_HEADER, sign
 
+# Each has the keyword, so the chat gate lets it in.
 QUESTIONS = [
-    "بكم تنظيف الأسنان؟",
-    "مواعيد العمل إيه؟",
-    "هل تقبلون التأمين؟",
-    "فين العنوان؟",
-    "Do you do teeth whitening?",
+    "portfolio: what have you built?",
+    "بورتفوليو: ايه مشاريعك؟",
+    "portfolio: do you know Docker?",
 ]
 
 

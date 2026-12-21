@@ -1,25 +1,22 @@
-# 0004 — Schema
+# 0004 — Database schema
 
 ## Context
-SPEC data model: businesses, customers, conversations, messages, KB, services, appointments.
-Multi-business from the start (each WhatsApp number belongs to one business).
+The bot serves one person. It needs contacts, conversations, messages and a searchable
+knowledge base.
 
 ## Decision
-- Integer primary keys, `timestamptz` everywhere (`server_default now()`), naming convention
-  for constraints so Alembic migrations are deterministic.
-- `businesses.wa_phone_number_id UNIQUE` maps an incoming webhook (`metadata.phone_number_id`)
-  to a business. Unknown number → oldest business (single-tenant dev setups just work).
-- `customers (business_id, wa_id) UNIQUE` — a phone number is a different customer per business.
-- `conversations.status` ∈ {bot, human, closed} via CHECK constraint (cheaper to evolve than a
-  Postgres ENUM). `tokens_used` supports the per-conversation LLM cap.
-- `messages`: `direction` (in/out) + `sender` (customer/bot/human/system) so the transcript can
-  show who wrote each line; `latency_ms` on bot replies; `delivery_status`
-  (pending/sent/failed/simulated/logged).
-- Indexes follow queries: `(conversation_id, created_at)` for history,
-  `(business_id, last_message_at)` for the admin list.
-- `settings JSONB` on businesses for rarely-queried config (opening hours, owner number).
+- `customers.wa_id UNIQUE`: phone digits, or `<id>@lid` when WhatsApp hides the number.
+- `conversations`: status `bot | closed`. A partial unique index allows only one open conversation
+  per contact, also when two messages arrive at the same time. Each use of the keyword starts a
+  new conversation, so old context does not leak into it.
+- `messages.wa_message_id UNIQUE` is the idempotency key (decision 0003). `latency_ms` and
+  `delivery_status` (pending/sent/failed/simulated/logged) are stored per reply.
+- `kb_documents`, `kb_chunks` (with an HNSW vector index) and `embedding_cache` (decision 0007).
+- Facts about the person live in `data/profile.json`, not in the database: they change with the
+  code and are easy to review.
+
+The first version was multi-tenant with booking and admin tables. Migration 0007 removed them:
+columns that always hold the same value only add joins and mistakes.
 
 ## Trade-offs
-- JSONB settings are flexible but not validated by the DB; they are validated in code.
-- CHECK constraints instead of ENUM types: adding a value is one migration either way, but
-  CHECK avoids `ALTER TYPE` limitations inside transactions.
+- Serving a second person needs a second deployment.

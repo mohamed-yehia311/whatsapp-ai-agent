@@ -16,24 +16,32 @@ from typing import Any, Literal, Protocol
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import Business, Conversation, Customer, Message
+from app.db.models import Conversation, Customer, Message
+from app.language import detect_language
+from app.profile import Profile
 from app.ratelimit import Counter
 from app.services import conversations as convs
 from app.whatsapp.client import WhatsAppError, WhatsAppSender
-from app.whatsapp.parser import IncomingMessage
+from app.whatsapp.parser import IncomingMessage, display_id
 
 logger = logging.getLogger(__name__)
 
 Outcome = Literal["duplicate", "replied", "silent"]
 
-UNSUPPORTED_TYPE_REPLY = "عذرًا، أستطيع حاليًا قراءة الرسائل النصية فقط. اكتب سؤالك من فضلك."
-RATE_LIMITED_REPLY = "رسائل كثيرة في وقت قصير 🙏 من فضلك انتظر دقيقة ثم أرسل سؤالك."
-COST_CAP_REPLY = "شكرًا لصبرك! سأحوّل المحادثة لأحد الموظفين ليكمل معك."
+UNSUPPORTED_TYPE_REPLY = (
+    "أقرأ الرسائل النصية فقط، اكتب سؤالك من فضلك.\nI can only read text messages."
+)
+RATE_LIMITED_REPLY = (
+    "رسائل كثيرة في وقت قصير 🙏 انتظر دقيقة من فضلك.\nToo many messages, please wait a minute."
+)
+COST_CAP_REPLY = (
+    "وصلنا للحد الأقصى لهذه المحادثة 🙏 هرد عليك هنا بنفسي.\n"
+    "This chat reached its limit. I will reply here myself."
+)
 
 
 @dataclass
 class TurnContext:
-    business: Business
     customer: Customer
     conversation: Conversation
     inbound: IncomingMessage
@@ -63,6 +71,8 @@ class PipelineDeps:
     counter: Counter | None = None  # Redis counters; None disables rate limiting
     rate_limit_per_minute: int = 10
     conversation_token_cap: int = 60_000
+    profile: Profile | None = None  # its intro opens every new chat
+    owner_phone: str = ""  # who `notify_owner` writes to
 
 
 async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
@@ -71,11 +81,10 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
 
     # --- 1. dedupe + store (own short transaction, so the dedupe record is durable) ---
     async with deps.sessionmaker() as session:
-        business = await convs.resolve_business(session, msg.session)
         customer = await convs.upsert_customer(
-            session, business.id, msg.from_wa_id, msg.profile_name, simulated=msg.simulated
+            session, msg.from_wa_id, msg.profile_name, simulated=msg.simulated
         )
-        conv = await convs.open_conversation(session, business.id, customer.id)
+        conv = await convs.open_conversation(session, customer.id, fresh=msg.starts_chat)
         inserted = await convs.insert_inbound(session, conv.id, msg.wa_message_id, body)
         if inserted is None:
             await session.rollback()
@@ -93,18 +102,11 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
             select(Conversation).where(Conversation.id == conversation_id)
         )
         assert locked is not None
-        business_row = await session.get(Business, locked.business_id)
-        assert business_row is not None
         history = await convs.recent_messages(session, locked.id, deps.history_messages)
-        ctx = TurnContext(business_row, locked.customer, locked, msg, history)
+        ctx = TurnContext(locked.customer, locked, msg, history)
 
-        if locked.status != "bot":
-            # A human owns this conversation: store the message, do not answer.
-            await session.commit()
-            logger.info("conversation is with a human: bot stays silent")
-            return "silent"
         reply: str | None
-        limited = await _rate_limited(deps, business_row.id, msg.from_wa_id)
+        limited = await _rate_limited(deps, msg.from_wa_id)
         if limited == "silent":
             await session.commit()
             return "silent"
@@ -113,10 +115,7 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
         elif msg.text is None:
             reply = UNSUPPORTED_TYPE_REPLY
         elif locked.tokens_used >= deps.conversation_token_cap:
-            # Cost guard: a runaway conversation goes to a human instead of the LLM.
-            locked.status = "human"
-            locked.handoff_reason = "LLM token cap reached for this conversation"
-            ctx.events.append({"type": "handoff", "reason": locked.handoff_reason})
+            # Cost guard: a runaway conversation stops using the LLM.
             reply = COST_CAP_REPLY
         else:
             reply = await deps.responder.respond(session, ctx)
@@ -124,6 +123,9 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
             await session.commit()
             return "silent"
 
+        if deps.profile and len(history) == 1:  # first message: say that this is an AI
+            intro = deps.profile.intro[detect_language(msg.text) or "English"]
+            reply = f"{intro}\n\n{reply}"
         received = msg.received_at or started
         latency_ms = max(0, int((time.time() - received) * 1000))
         out = await convs.add_outbound(session, locked.id, reply, latency_ms=latency_ms)
@@ -137,12 +139,12 @@ async def handle_incoming(msg: IncomingMessage, deps: PipelineDeps) -> Outcome:
     return "replied"
 
 
-async def _rate_limited(deps: PipelineDeps, business_id: int, wa_id: str) -> str | None:
+async def _rate_limited(deps: PipelineDeps, wa_id: str) -> str | None:
     """None = ok; "warn" = first message over the limit (tell them once); "silent" = drop."""
     if deps.counter is None:
         return None
     try:
-        count = await deps.counter.hit(f"cust:{business_id}:{wa_id}", 60)
+        count = await deps.counter.hit(f"cust:{wa_id}", 60)
     except Exception:  # Redis trouble must not take the bot down
         logger.exception("rate limiter unavailable")
         return None
@@ -155,27 +157,21 @@ async def _rate_limited(deps: PipelineDeps, business_id: int, wa_id: str) -> str
 async def run_events(deps: PipelineDeps, ctx: TurnContext, *, simulated: bool) -> None:
     """Side effects requested by tools, run after the turn is committed."""
     for event in ctx.events:
-        if event.get("type") == "handoff":
-            await notify_owner(deps, ctx, str(event.get("reason", "")), simulated=simulated)
+        if event.get("type") == "notify_owner":
+            await notify_owner(deps, ctx, str(event.get("summary", "")), simulated=simulated)
 
 
 async def notify_owner(
-    deps: PipelineDeps, ctx: TurnContext, reason: str, *, simulated: bool
+    deps: PipelineDeps, ctx: TurnContext, summary: str, *, simulated: bool
 ) -> None:
-    owner = (ctx.business.settings or {}).get("owner_wa_id")
-    if not owner:
-        logger.info("handoff: no owner_wa_id configured; visible in the admin dashboard only")
+    if not deps.owner_phone:
+        logger.warning("OWNER_PHONE not set: nobody was notified")
         return
-    who = ctx.customer.name or "عميل"
-    wa_id = ctx.customer.wa_id
-    contact = "الرقم مخفي" if wa_id.endswith("@lid") else f"+{wa_id}"
-    text_ = (
-        f"🔔 طلب تحويل لموظف\nالعميل: {who} ({contact})\nالسبب: {reason}\n"
-        f"افتح لوحة التحكم للرد: /admin/conversations/{ctx.conversation.id}"
-    )
+    who = ctx.customer.name or "Someone"
+    text_ = f"🔔 {who} ({display_id(ctx.customer.wa_id)}) is waiting for you\n{summary}"
     sender = deps.offline_sender if simulated else deps.sender
     try:
-        await sender.send_text(str(owner), text_)
+        await sender.send_text(deps.owner_phone, text_)
     except WhatsAppError as exc:
         logger.error("owner notification failed: %s", exc)
 
