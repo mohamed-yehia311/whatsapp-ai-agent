@@ -9,3 +9,6 @@
 __pycache__
 htmlcov
 .coverage
+presentations
+deploy
+.playwright-mcp

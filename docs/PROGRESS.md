@@ -295,3 +295,23 @@ worker from the local venv against the Docker Postgres/Redis (same code, same se
 - *Product rules belong in code when they must hold*: who gets an answer is decided by the gate,
   not by the prompt. The prompt only decides how to answer.
 - *Mute with a TTL*: a `muted:<id>` key that expires is a reversible, self-cleaning switch.
+
+## Phase 9 — Free cloud hosting ✅ (2026-12-25)
+**Done**
+- `deploy/setup.sh`: one command turns a fresh Ubuntu server (free Google Cloud e2-micro) into a
+  running bot: swap, Docker, secrets, start, nightly backup, QR login.
+- `deploy/backup.sh` (database + WhatsApp login, 7 days) and a GitHub Actions deploy after CI.
+- `docker-compose.prod.yml` tuned for 1 GB RAM (measured ~650 MB). Dev Postgres and Redis now
+  restart by themselves too: after a reboot they stayed down and the bot stopped answering.
+- `docs/DEPLOY.md` rewritten as a step-by-step guide. Decision 0016.
+
+**Verify**
+- Ran the production stack from a clean copy with dummy keys: all five services healthy, ~605 MB;
+  `backup.sh` produced a valid dump (7 tables) and session archive.
+
+**Learning notes**
+- *Measure before choosing a server*: `docker stats` showed WAHA is most of the memory, so a
+  1 GB machine is enough with swap.
+- *Idempotent setup scripts*: every step checks first, so the same script installs and updates.
+- *Restart policies everywhere*: one service without `restart:` took the whole bot down after a
+  reboot, while the others kept restarting in a loop.

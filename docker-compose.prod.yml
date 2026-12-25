@@ -1,4 +1,5 @@
-# Production on a single VPS: api; worker; waha (WhatsApp); postgres; redis.
+# Production on a single small server (fits a free 1 GB Google Cloud e2-micro with swap):
+# api; worker; waha (WhatsApp); postgres; redis. About 650 MB of RAM in total.
 # Nothing is reachable from the internet: WAHA connects out to WhatsApp, no port is needed.
 # Usage: docker compose -f docker-compose.prod.yml up -d --build   (see docs/DEPLOY.md)
 x-app: &app
@@ -25,7 +26,7 @@ services:
     command: >
       sh -c "alembic upgrade head &&
              (python -m scripts.load_profile || echo 'WARNING: knowledge not updated') &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
@@ -74,6 +75,8 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    # small-server settings: one person's chats need little memory
+    command: postgres -c shared_buffers=64MB -c max_connections=40 -c work_mem=4MB
     environment:
       POSTGRES_USER: agent
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -88,7 +91,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy noeviction
     volumes: [redisdata:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]

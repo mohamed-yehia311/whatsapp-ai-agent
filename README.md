@@ -54,8 +54,8 @@ make whatsapp            # start everything, then scan the QR code
 ```
 Then write to the number from another phone. To make it yours, edit
 [`data/profile.json`](data/profile.json) and [`data/knowledge.md`](data/knowledge.md) and run
-`make up`. Daily use and problems: [`docs/MANUAL_STEPS.md`](docs/MANUAL_STEPS.md). Running it on a
-server: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+`make up`. Daily use and problems: [`docs/MANUAL_STEPS.md`](docs/MANUAL_STEPS.md). Running it 24/7 in
+the cloud for free (one command): [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 > The connection uses [WAHA](https://waha.devlike.pro), which is not an official WhatsApp product:
 > WhatsApp may ban the number. The bot lowers that risk
@@ -87,7 +87,7 @@ one worker drains them at ~80–100 jobs/s; more worker processes scale this lin
 With the real LLM an answer is ready in a few seconds; the bot then shows "typing" for 2–9 seconds.
 
 ## Tests and quality
-**93 tests** run against a real PostgreSQL + pgvector database migrated by Alembic. The LLM,
+**96 tests** run against a real PostgreSQL + pgvector database migrated by Alembic. The LLM,
 WhatsApp and Redis are fakes, so tests need no network. They cover signatures, the chat gate, ban
 protection, duplicates under concurrency, retries, the agent's tool loop, search and limits.
 GitHub Actions runs lint and tests on every push.
@@ -105,6 +105,7 @@ app/
 data/           profile.json, knowledge.md: what the bot knows
 migrations/     Alembic
 scripts/        whatsapp_login, load_profile, check_config, loadtest
+deploy/         setup.sh (fresh server → running bot), backup.sh
 ```
 
 ## Privacy

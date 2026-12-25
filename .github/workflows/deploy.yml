@@ -1,0 +1,47 @@
+name: Deploy
+
+# After CI passes on main, update the server over SSH (docs/DEPLOY.md, "Automatic deploys").
+# Does nothing until the DEPLOY_HOST, DEPLOY_USER and DEPLOY_SSH_KEY secrets exist.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HOST: ${{ secrets.DEPLOY_HOST }}
+      USER_NAME: ${{ secrets.DEPLOY_USER }}
+      SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+    steps:
+      - name: Check that the server is configured
+        id: cfg
+        run: |
+          if [ -z "$HOST" ] || [ -z "$USER_NAME" ] || [ -z "$SSH_KEY" ]; then
+            echo "No deploy secrets: skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Update the server
+        if: steps.cfg.outputs.skip != 'true'
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -T 15 "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$USER_NAME@$HOST" 'bash -s' <<'EOF'
+          set -euo pipefail
+          cd ~/whatsapp-ai-agent
+          git pull --ff-only
+          docker compose -f docker-compose.prod.yml up -d --build --wait --wait-timeout 600 api worker postgres redis
+          docker compose -f docker-compose.prod.yml up -d waha
+          docker image prune -f >/dev/null
+          docker compose -f docker-compose.prod.yml ps
+          EOF
