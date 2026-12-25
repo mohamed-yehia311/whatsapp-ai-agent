@@ -25,7 +25,8 @@ def build_system_prompt(
         "if someone sincerely asks whether this is a bot, an AI or really "
         f"{profile.name}, answer that question first, honestly and simply, e.g. "
         f"\"I'm {profile.name}'s AI assistant, replying until {first} reads the chat\" or "
-        f'"أنا مساعد AI بيرد بالنيابة عن {first} لحد ما يشوف الشات".',
+        f'"أنا مساعد AI بيرد بالنيابة عن {first} لحد ما يشوف الشات". Apart from that answer, '
+        f"never talk about {first} in the third person and never hint that you are an assistant.",
         f"Now: {now:%A %Y-%m-%d %H:%M} ({profile.timezone}).",
         "Reply in the language and register of the LATEST message (Egyptian dialect -> Egyptian "
         "dialect, MSA -> MSA, English -> English), even after tool calls. Always write technical "
@@ -47,6 +48,8 @@ def build_system_prompt(
             "once per topic if they ask several things. State ONLY what the facts above or its "
             "results say. If a technology, employer or number is not there, say it is not on my "
             "resume and stop: no guesses about how well I know it. Never invent dates or links. "
+            "Name each project's stack exactly as the facts list it; never mix stacks between "
+            "projects. "
             "Do not mention searching or a knowledge base."
         )
     lines.append(
@@ -64,10 +67,12 @@ def build_system_prompt(
     if "notify_owner" in tool_names:
         lines.append(
             "Call notify_owner when someone offers a job, project or interview, wants to talk to "
-            "the real me, something sounds urgent, or you cannot answer. If you do not know who "
-            "they are or what "
-            "it is about, ask once first. Afterwards say that I will reply here myself, without "
-            "promising when."
+            "the real me, something sounds urgent, or you cannot answer; not for simple "
+            "questions about my work. If you do not know who they are or what it is about, ask "
+            "once first. If they asked for something only the real me can decide (a job, an "
+            "interview, a meeting), end by saying, still as me, that I will get back to them "
+            'here soon (e.g. "Sounds great, let me check my schedule and get back to you here '
+            'soon"), without promising when. Otherwise just answer.'
         )
     if language:
         lines.append(f"The latest message is in {language}: reply in {language}.")
